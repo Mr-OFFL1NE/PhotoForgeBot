@@ -1,0 +1,115 @@
+import time
+from pathlib import Path
+import aiosqlite as sql
+
+SCHEMA = """
+PRAGMA journal_mode=WAL;
+CREATE TABLE IF NOT EXISTS users(user_id INTEGER PRIMARY KEY, previews_used INTEGER DEFAULT 0, free_preview_left INTEGER DEFAULT 1, paid_count INTEGER DEFAULT 0, last_preview_at TEXT, banned INTEGER DEFAULT 0);
+CREATE TABLE IF NOT EXISTS jobs(job_id TEXT PRIMARY KEY, user_id INTEGER, file_hash TEXT, file_path TEXT, preset TEXT, custom_prompt TEXT, status TEXT, invoice_id TEXT UNIQUE, created_at TEXT, expires_at TEXT, paid_at TEXT, prompt TEXT, amount TEXT, url TEXT, queued REAL);
+CREATE TABLE IF NOT EXISTS admin_cards(message_id INTEGER PRIMARY KEY, job_id TEXT);
+CREATE TABLE IF NOT EXISTS daily_counter(date TEXT PRIMARY KEY, previews INTEGER DEFAULT 0);
+CREATE TABLE IF NOT EXISTS settings(id INTEGER PRIMARY KEY, enabled INTEGER, credits INTEGER);
+INSERT OR IGNORE INTO settings VALUES(1,1,0);
+CREATE TABLE IF NOT EXISTS deletions(uid INTEGER,mid INTEGER,due INTEGER,PRIMARY KEY(uid,mid));
+CREATE INDEX IF NOT EXISTS pending ON jobs(status,user_id);
+CREATE TRIGGER IF NOT EXISTS delivered AFTER UPDATE OF status ON jobs
+WHEN NEW.status='done' AND OLD.status='sending'
+BEGIN
+ UPDATE users SET paid_count=paid_count+1,free_preview_left=free_preview_left+1 WHERE user_id=NEW.user_id;
+END;
+CREATE TRIGGER IF NOT EXISTS previewed AFTER UPDATE OF status ON jobs
+WHEN NEW.status='previewed' AND OLD.status='previewing'
+BEGIN
+ UPDATE users SET previews_used=previews_used+1,free_preview_left=free_preview_left-1,last_preview_at=datetime('now') WHERE user_id=NEW.user_id;
+ INSERT INTO daily_counter VALUES(date('now'),1) ON CONFLICT(date) DO UPDATE SET previews=previews+1;
+END;
+"""
+AVAILABLE = """free_preview_left>(SELECT count(*) FROM jobs WHERE user_id=users.user_id AND status IN ('pending_admin','previewing'))
+AND COALESCE((SELECT previews FROM daily_counter WHERE date=date('now')),0)
++(SELECT count(*) FROM jobs WHERE status IN ('pending_admin','previewing'))<?"""
+
+
+class DB:
+    async def open(self, path: Path) -> None:
+        self.conn = await sql.connect(path, isolation_level=None)
+        self.conn.row_factory = sql.Row
+        await self.conn.executescript(SCHEMA)
+        await self.run(
+            "UPDATE jobs SET status='pending_admin' WHERE status='previewing'"
+        )
+        await self.run(
+            "UPDATE jobs SET status='failed' WHERE status IN ('editing','sending')"
+        )
+        await self.run("UPDATE jobs SET status='cancelled' WHERE status='creating'")
+
+    async def run(self, q: str, *args: object) -> list[sql.Row]:
+        return await self.conn.execute_fetchall(q, args)
+
+    async def one(self, q: str, *args: object) -> sql.Row | None:
+        return next(iter(await self.run(q, *args)), None)
+
+    async def available(self, u: int, cap: int) -> bool:
+        return bool(
+            await self.one(
+                "SELECT 1 FROM users WHERE user_id=? AND banned=0 AND (SELECT enabled FROM settings) AND "
+                + AVAILABLE,
+                u,
+                cap,
+            )
+        )
+
+    async def add(
+        self,
+        j: str,
+        u: int,
+        path: Path,
+        digest: str,
+        preset: str,
+        custom: str | None,
+        prompt: str,
+        price: str,
+        preview: bool,
+        timeout: int,
+        cap: int,
+    ) -> bool:
+        query = """INSERT INTO jobs(job_id,user_id,file_path,file_hash,preset,custom_prompt,prompt,amount,status,created_at,expires_at)
+        SELECT ?,user_id,?,?,?,?,?,?,?,datetime('now'),datetime('now',?) FROM users
+        WHERE user_id=? AND banned=0 AND (SELECT enabled FROM settings)
+        AND (SELECT count(*) FROM jobs WHERE user_id=? AND status IN ('pending_admin','previewing','draft','creating','waiting','queued','editing','sending','ready'))<2"""
+        args = [
+            j,
+            str(path),
+            digest,
+            preset,
+            custom,
+            prompt,
+            price,
+            "pending_admin" if preview else "draft",
+            f"+{timeout} seconds",
+            u,
+            u,
+        ]
+        if preview:
+            query += " AND " + AVAILABLE
+            args.append(cap)
+        return bool(await self.one(query + " RETURNING job_id", *args))
+
+    async def transition(self, j: str, old: str, new: str) -> bool:
+        return bool(
+            await self.one(
+                "UPDATE jobs SET status=? WHERE job_id=? AND status=? RETURNING job_id",
+                new,
+                j,
+                old,
+            )
+        )
+
+    async def confirm(self, j: str, invoice: str) -> bool:
+        return bool(
+            await self.one(
+                "UPDATE jobs SET status='queued',paid_at=datetime('now'),queued=? WHERE job_id=? AND invoice_id=? AND paid_at IS NULL AND status='waiting' RETURNING job_id",
+                time.time(),
+                j,
+                invoice,
+            )
+        )

@@ -1,0 +1,526 @@
+import asyncio, json, logging, random, time, uuid
+from pathlib import Path
+from typing import Any, Coroutine
+import httpx
+from aiogram import Bot, Dispatcher, F
+from aiogram.types import (
+    Message,
+    CallbackQuery,
+    BufferedInputFile,
+    InputMediaDocument,
+    FSInputFile,
+    ErrorEvent,
+)
+from aiogram.exceptions import (
+    TelegramAPIError,
+    TelegramBadRequest,
+    TelegramForbiddenError,
+)
+from aiogram.fsm.state import State, StatesGroup
+from aiogram.fsm.context import FSMContext
+from aiogram.fsm.storage.memory import SimpleEventIsolation
+from . import admin, storage, preview, venice, keyboards as kb, texts as t
+from .config import Settings
+from .db import DB
+from .limits import Limits
+from .payments import Pay, PaymentError
+
+
+class Flow(StatesGroup):
+    waiting_photo = State()
+    waiting_custom = State()
+
+
+class App:
+    def __init__(self, c: Settings, bot: Bot, client: httpx.AsyncClient) -> None:
+        self.c = c
+        self.bot = bot
+        self.client = client
+        self.db = DB()
+        self.limits = Limits(self.db, c.api_concurrency, c.daily_preview_cap)
+        self.pay = Pay(
+            client, c.cryptopay_token.get_secret_value(), c.cryptopay_use_fiat
+        )
+        self.cool: dict[int, float] = {}
+        self.tasks: set[asyncio.Task[None]] = set()
+        self.dp = Dispatcher(events_isolation=SimpleEventIsolation())
+        self.dp.message.register(self.message, F.chat.type == "private")
+        self.dp.callback_query.register(self.click, F.message.chat.type == "private")
+        self.dp.errors.register(self.error)
+
+    def spawn(self, coro: Coroutine[Any, Any, None]) -> None:
+        task = asyncio.create_task(coro)
+        self.tasks.add(task)
+        task.add_done_callback(self.finished)
+
+    def finished(self, task: asyncio.Task[None]) -> None:
+        self.tasks.discard(task)
+        if not task.cancelled() and (error := task.exception()):
+            logging.error("Task failed %s", type(error).__name__)
+
+    async def error(self, event: ErrorEvent) -> bool:
+        logging.warning("Update failed %s", type(event.exception).__name__)
+        msg = event.update.message or (
+            event.update.callback_query and event.update.callback_query.message
+        )
+        if isinstance(msg, Message):
+            await self.notify(msg.chat.id, t.ERROR)
+        return True
+
+    async def notify(self, u: int, text: str, keyboard: kb.Board | None = None) -> None:
+        try:
+            await self.bot.send_message(u, text, reply_markup=keyboard)
+        except TelegramAPIError:
+            logging.warning("Notification failed")
+
+    async def allowed(self, u: int) -> bool:
+        await self.db.run("INSERT OR IGNORE INTO users(user_id) VALUES(?)", u)
+        return bool(
+            await self.db.one("SELECT 1 FROM users WHERE user_id=? AND banned=0", u)
+        )
+
+    async def message(self, msg: Message, state: FSMContext) -> None:
+        u = msg.chat.id
+        if not await self.allowed(u):
+            return
+        text = (msg.text or "").strip()
+        cmd, _, arg = text.partition(" ")
+        if u == self.c.admin_id:
+            if cmd == "/stats":
+                await msg.answer(await admin.stats(self.db))
+                return
+            if cmd in ("/on", "/off"):
+                await self.db.run("UPDATE settings SET enabled=?", int(cmd == "/on"))
+                await msg.answer("صف باز شد" if cmd == "/on" else "صف بسته شد")
+                return
+            if cmd == "/reload_samples":
+                self.files = await storage.samples()
+                await msg.answer(str(len(self.files)))
+                return
+            if cmd == "/broadcast":
+                if arg:
+                    self.spawn(admin.broadcast(msg, self.db, arg))
+                else:
+                    await msg.answer("/broadcast متن پیام")
+                return
+            if msg.reply_to_message and (msg.photo or msg.document):
+                row = await self.db.one(
+                    "SELECT jobs.* FROM jobs JOIN admin_cards USING(job_id) WHERE message_id=? AND status='pending_admin' AND expires_at>datetime('now')",
+                    msg.reply_to_message.message_id,
+                )
+                if row:
+                    try:
+                        await self.deliver_preview(msg, row["job_id"], row["user_id"])
+                    except storage.InvalidPhoto:
+                        await msg.answer(t.INVALID)
+                else:
+                    await msg.answer("کارت معتبر نیست یا بسته شده.")
+                return
+        if cmd in ("/start", "/menu", "/cancel"):
+            await state.clear()
+            await msg.answer(
+                t.MENU, reply_markup=kb.menu(await self.limits.available(u))
+            )
+            for row in await self.db.run(
+                "SELECT * FROM jobs WHERE user_id=? AND (status='failed' OR (status IN ('waiting','draft') AND expires_at>datetime('now')))",
+                u,
+            ):
+                if row["status"] == "failed":
+                    await msg.answer(t.RETRY, reply_markup=kb.retry(row["job_id"]))
+                else:
+                    await msg.answer(
+                        "سفارش باز",
+                        reply_markup=(
+                            kb.link(row["url"])
+                            if row["url"]
+                            else kb.pay(row["job_id"], row["amount"])
+                        ),
+                    )
+            return
+        current = await state.get_state()
+        if current == Flow.waiting_custom.state:
+            if not 10 <= len(text) <= 500:
+                await msg.answer(t.CUSTOM)
+                return
+            await state.update_data(custom=text)
+            await state.set_state(Flow.waiting_photo)
+            await msg.answer(t.PHOTO)
+        elif current == Flow.waiting_photo.state:
+            try:
+                data = await self.download(msg)
+            except storage.InvalidPhoto:
+                await msg.answer(t.INVALID)
+                return
+            info = await state.get_data()
+            await state.clear()
+            await self.submit(u, data, **info)
+        else:
+            await msg.answer(
+                t.MENU, reply_markup=kb.menu(await self.limits.available(u))
+            )
+
+    async def download(self, msg: Message) -> bytes:
+        file = msg.photo[-1] if msg.photo else msg.document
+        if not file or (file.file_size or 0) > storage.LIMIT:
+            raise storage.InvalidPhoto
+        buf = await self.bot.download(file)
+        if not buf:
+            raise storage.InvalidPhoto
+        return await asyncio.to_thread(storage.clean, buf.read())
+
+    async def submit(
+        self, u: int, data: bytes, free: bool, preset: str, custom: str | None = None
+    ) -> None:
+        j = uuid.uuid4().hex
+        path = self.c.storage_dir / f"job-{j}.jpg"
+        digest = await storage.save(path, data)
+        price = f"{self.c.price_usd:.2f}"
+        prompt = (
+            custom
+            or self.prompts[preset]["prompt"]
+            or self.prompts["preset_1"]["prompt"]
+        )
+        if not await self.db.add(
+            j,
+            u,
+            path,
+            digest,
+            preset,
+            custom,
+            prompt,
+            price,
+            free,
+            self.c.preview_timeout if free else min(1800, self.c.file_ttl),
+            self.limits.cap,
+        ):
+            await asyncio.to_thread(path.unlink, missing_ok=True)
+            await self.notify(u, t.BUSY, kb.menu(False))
+            return
+        if free:
+            n = await self.limits.position(j)
+            try:
+                await admin.card(self.bot, self.db, self.c.admin_id, u, j, data, n)
+            except Exception:
+                await self.reject(j, u)
+                raise
+            await self.notify(u, f"ثبت شد، نفر {n} در صف")
+        else:
+            await self.notify(u, "پرداخت برای ادیت کامل", kb.pay(j, price))
+
+    async def click(self, q: CallbackQuery, state: FSMContext) -> None:
+        u = q.from_user.id
+        if not await self.allowed(u):
+            return
+        await q.answer()
+        action, _, value = (q.data or "").partition(":")
+        if action in ("reject", "block", "send"):
+            if u != self.c.admin_id:
+                return
+            row = await self.db.one(
+                "SELECT user_id FROM jobs JOIN admin_cards USING(job_id) WHERE job_id=? AND message_id=? AND status='pending_admin'",
+                value,
+                q.message.message_id,
+            )
+            if not row:
+                return
+            target = row["user_id"]
+            if action == "send":
+                await self.bot.send_message(
+                    u,
+                    "عکس ادیت‌شده رو روی همین کارت ریپلای کن.",
+                    reply_to_message_id=q.message.message_id,
+                )
+            elif action == "reject":
+                await self.reject(value, target)
+            elif target != u:
+                await self.db.run("UPDATE users SET banned=1 WHERE user_id=?", target)
+                await self.db.run(
+                    "UPDATE jobs SET status='blocked' WHERE user_id=? AND status IN ('pending_admin','draft')",
+                    target,
+                )
+                await self.notify(u, "بلاک شد")
+            return
+        if action == "samples":
+            await self.album(u)
+        elif action == "buy":
+            await state.clear()
+            await self.notify(u, t.MENU, kb.presets(self.prompts))
+        elif action in ("free", "pick", "default"):
+            free = action == "free"
+            preset = value if action == "pick" else "preset_1"
+            if preset not in self.prompts:
+                return
+            if free and not await self.limits.available(u):
+                await self.notify(u, t.REJECT, kb.menu(False))
+                return
+            if (
+                not free
+                and preset != "custom"
+                and not (
+                    self.prompts[preset]["prompt"] or self.prompts["preset_1"]["prompt"]
+                )
+            ):
+                await self.notify(
+                    u, "این گزینه هنوز آماده نیست.", kb.presets(self.prompts)
+                )
+                return
+            await state.set_data({"free": free, "preset": preset})
+            await state.set_state(
+                Flow.waiting_custom if preset == "custom" else Flow.waiting_photo
+            )
+            await self.notify(u, t.CUSTOM if preset == "custom" else t.PHOTO)
+        elif action == "pay":
+            await self.invoice(u, value)
+        elif action == "retry":
+            row = await self.db.one(
+                "SELECT file_path FROM jobs WHERE job_id=? AND user_id=? AND status='failed' AND paid_at IS NOT NULL",
+                value,
+                u,
+            )
+            if not row:
+                return
+            path = Path(row["file_path"])
+            if await asyncio.to_thread(path.with_suffix(".out").exists):
+                status = "ready"
+            elif await asyncio.to_thread(path.exists):
+                status = "queued"
+            else:
+                await self.notify(u, "مهلت فایل تموم شده. با پشتیبانی تماس بگیر.")
+                return
+            if await self.db.one(
+                "UPDATE jobs SET status=?,queued=? WHERE user_id=? AND job_id=? AND status='failed' RETURNING job_id",
+                status,
+                time.time(),
+                u,
+                value,
+            ):
+                await self.notify(u, "در صف قرار گرفت.")
+
+    async def reject(self, j: str, u: int) -> None:
+        if await self.db.transition(j, "pending_admin", "rejected"):
+            await self.notify(u, t.REJECT, kb.menu(False))
+
+    async def deliver_preview(self, msg: Message, j: str, u: int) -> None:
+        raw = await self.download(msg)
+        data = await asyncio.to_thread(
+            preview.render, raw, self.c.blur_radius, self.c.watermark
+        )
+        if not await self.db.one(
+            "UPDATE jobs SET status='previewing' WHERE job_id=? AND status='pending_admin' AND expires_at>datetime('now') RETURNING job_id",
+            j,
+        ):
+            return
+        try:
+            sent = await self.bot.send_document(
+                u, BufferedInputFile(data, filename="preview.jpg"), protect_content=True
+            )
+        except Exception:
+            await self.db.transition(j, "previewing", "pending_admin")
+            raise
+        await self.db.transition(j, "previewing", "previewed")
+        await self.expire(sent)
+        await self.notify(u, t.MENU, kb.presets(self.prompts))
+        await msg.answer("ارسال شد")
+
+    async def album(self, u: int) -> None:
+        if not self.files:
+            await self.notify(u, "فعلاً نمونه نداریم")
+            return
+        if self.cool.get(u, 0) > time.monotonic():
+            await self.notify(u, "۳۰ ثانیه صبر کن.")
+            return
+        self.cool[u] = time.monotonic() + 30
+        files = random.sample(self.files, min(4, len(self.files)))
+        if len(files) == 1:
+            messages = [
+                await self.bot.send_document(
+                    u, FSInputFile(files[0]), protect_content=True
+                )
+            ]
+        else:
+            messages = await self.bot.send_media_group(
+                u,
+                [InputMediaDocument(media=FSInputFile(p)) for p in files],
+                protect_content=True,
+            )
+        for msg in messages:
+            await self.expire(msg)
+        await self.notify(u, t.MENU, kb.presets(self.prompts))
+
+    async def expire(self, msg: Message) -> None:
+        await self.db.run(
+            "INSERT OR REPLACE INTO deletions VALUES(?,?,unixepoch()+?)",
+            msg.chat.id,
+            msg.message_id,
+            self.c.preview_ttl,
+        )
+        self.spawn(self.delete(msg.chat.id, msg.message_id, self.c.preview_ttl))
+
+    async def delete(self, u: int, mid: int, delay: int) -> None:
+        await asyncio.sleep(max(0, delay))
+        for wait in (1, 5, 30, 120):
+            try:
+                await self.bot.delete_message(u, mid)
+            except (TelegramBadRequest, TelegramForbiddenError):
+                break
+            except TelegramAPIError:
+                await asyncio.sleep(wait)
+                continue
+            break
+        else:
+            return
+        await self.db.run("DELETE FROM deletions WHERE uid=? AND mid=?", u, mid)
+
+    async def invoice(self, u: int, j: str) -> None:
+        row = await self.db.one(
+            "UPDATE jobs SET status='creating' WHERE user_id=? AND job_id=? AND status='draft' AND expires_at>datetime('now') AND (SELECT enabled FROM settings) RETURNING amount",
+            u,
+            j,
+        )
+        if not row:
+            await self.notify(u, "این سفارش در دسترس نیست. /menu")
+            return
+        try:
+            invoice, url = await self.pay.create(j, row["amount"])
+        except PaymentError:
+            await self.db.transition(j, "creating", "draft")
+            await self.notify(u, t.ERROR, kb.pay(j, row["amount"]))
+            return
+        await self.db.run(
+            "UPDATE jobs SET invoice_id=?,url=?,status='waiting',expires_at=datetime('now','+35 minutes') WHERE job_id=?",
+            invoice,
+            url,
+            j,
+        )
+        await self.notify(u, "لینک پرداخت", kb.link(url))
+
+    async def poll(self) -> None:
+        while True:
+            start = time.monotonic()
+            try:
+                for row in await self.db.run(
+                    "SELECT * FROM jobs WHERE status='waiting' ORDER BY expires_at"
+                ):
+                    j = row["job_id"]
+                    try:
+                        async with asyncio.timeout(10):
+                            if await self.pay.paid(row["invoice_id"], j, row["amount"]):
+                                await self.db.confirm(j, row["invoice_id"])
+                                continue
+                    except (TimeoutError, PaymentError):
+                        logging.warning("Invoice check failed")
+                    await self.db.run(
+                        "UPDATE jobs SET status='expired' WHERE job_id=? AND status='waiting' AND expires_at<=datetime('now')",
+                        j,
+                    )
+            except Exception as e:
+                logging.error("Poll %s", type(e).__name__)
+            await asyncio.sleep(max(0.1, 5 - time.monotonic() + start))
+
+    async def work(self) -> None:
+        while True:
+            try:
+                row = await self.limits.pop()
+                if not row:
+                    await asyncio.sleep(0.5)
+                    continue
+                await self.process(row)
+            except Exception as e:
+                logging.error("Worker %s", type(e).__name__)
+                await asyncio.sleep(2)
+
+    async def process(self, row: Any) -> None:
+        j, u, status = row["job_id"], row["user_id"], row["status"]
+        path = Path(row["file_path"])
+        out = path.with_suffix(".out")
+        try:
+            if status == "editing":
+                raw = await storage.read(path)
+                await self.db.run("UPDATE settings SET credits=credits+1")
+                data = await venice.edit(
+                    self.client,
+                    self.limits.gate,
+                    self.c.venice_api_key.get_secret_value(),
+                    raw,
+                    row["prompt"],
+                )
+                await storage.save(out, data)
+                if not await self.db.transition(j, status, "sending"):
+                    return
+                status = "sending"
+            else:
+                data = await storage.read(out)
+            if not await self.allowed(u):
+                await self.db.transition(j, status, "failed")
+                return
+            await self.bot.send_document(
+                u, BufferedInputFile(data, filename="result.jpg"), protect_content=False
+            )
+        except Exception as e:
+            logging.warning("Delivery %s", type(e).__name__)
+            if await self.db.transition(j, status, "failed") and await self.allowed(u):
+                await self.notify(u, t.RETRY, kb.retry(j))
+            return
+        await self.db.transition(j, status, "done")
+        await asyncio.to_thread(out.unlink, missing_ok=True)
+        await self.notify(u, t.MENU, kb.menu(await self.limits.available(u)))
+
+    async def maintain(self) -> None:
+        last = -float("inf")
+        while True:
+            try:
+                await self.db.run(
+                    "UPDATE jobs SET status='expired' WHERE status='draft' AND expires_at<=datetime('now')"
+                )
+                for row in await self.db.run(
+                    "SELECT * FROM jobs WHERE status='pending_admin' AND expires_at<=datetime('now')"
+                ):
+                    await self.reject(row["job_id"], row["user_id"])
+                if time.monotonic() - last >= 60:
+                    await storage.sweep(self.c.storage_dir, self.c.file_ttl)
+                    last = time.monotonic()
+            except Exception as e:
+                logging.warning("Maintenance %s", type(e).__name__)
+            await asyncio.sleep(2)
+
+    async def run(self) -> None:
+        for folder in (self.c.storage_dir, self.c.db_path.parent):
+            await asyncio.to_thread(folder.mkdir, parents=True, exist_ok=True)
+        self.files = await storage.samples()
+        self.prompts = json.loads(await storage.read("prompts.json"))
+        await self.db.open(self.c.db_path)
+        try:
+            for row in await self.db.run(
+                "SELECT *,due-unixepoch() delay FROM deletions"
+            ):
+                self.spawn(self.delete(row["uid"], row["mid"], row["delay"]))
+            self.spawn(self.poll())
+            self.spawn(self.maintain())
+            for _ in range(self.c.api_concurrency):
+                self.spawn(self.work())
+            await self.bot.delete_webhook(drop_pending_updates=False)
+            await self.dp.start_polling(
+                self.bot,
+                close_bot_session=False,
+                allowed_updates=["message", "callback_query"],
+            )
+        finally:
+            tasks = list(self.tasks)
+            for task in tasks:
+                task.cancel()
+            await asyncio.gather(*tasks, return_exceptions=True)
+            await self.db.conn.close()
+
+
+async def main() -> None:
+    logging.basicConfig(level=logging.WARNING, format="%(levelname)s %(message)s")
+    logging.getLogger("aiogram").setLevel(logging.CRITICAL)
+    c = Settings()
+    async with Bot(c.bot_token.get_secret_value()) as bot, httpx.AsyncClient(
+        timeout=120, trust_env=False
+    ) as client:
+        await App(c, bot, client).run()
+
+
+if __name__ == "__main__":
+    asyncio.run(main())

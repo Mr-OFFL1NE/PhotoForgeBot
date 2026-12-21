@@ -1,47 +1,13 @@
-version: '3.8'
-
 services:
-  app:
+  bot:
     build: .
-    ports:
-      - "8000:8000"
+    restart: unless-stopped
+    env_file: .env
     volumes:
-      - .:/app
-      - storage:/app/storage
-    environment:
-      - TELEGRAM_BOT_TOKEN
-      - DB_HOST
-      - DB_PORT
-      - DB_NAME
-      - DB_USER
-      - DB_PASSWORD
-      - SQLALCHEMY_DATABASE_URI
-      - CRYPTO_PAYMENT_NETWORK
-      - CRYPTO_PAYMENT_ADDRESS
-      - PREVIEW_WIDTH
-      - PREVIEW_HEIGHT
-      - WATERMARK_TEXT
-      - WATERMARK_OPACITY
-      - STORAGE_DIR
-      - ORIGINAL_IMAGES_DIR
-      - PREVIEW_IMAGES_DIR
-      - ADMIN_IDS
-      - DEBUG
-      - SECRET_KEY
-      - BROWSER_TIMEOUT
-      - BROWSER_HEADLESS
-    depends_on:
-      - db
-
-  db:
-    image: postgres:15
-    environment:
-      POSTGRES_DB: photoforgebot
-      POSTGRES_USER: postgres
-      POSTGRES_PASSWORD: postgres
-    volumes:
-      - pgdata:/var/lib/postgresql/data
-
+      - db:/app/data
+      - photos:/app/storage
+      - ./samples:/app/samples:ro
+      - ./prompts.json:/app/prompts.json:ro
 volumes:
-  storage:
-  pgdata:
+  db: {}
+  photos: {}

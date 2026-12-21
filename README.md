@@ -1,71 +1,71 @@
 # PhotoForgeBot
 
-A Telegram AI photo editing bot that allows users to upload photos, request AI-powered edits, and receive the edited image after payment verification.
+ربات خصوصی تلگرام با Python 3.11 و aiogram 3. فقط یک پردازش polling برای هر توکن اجرا کنید. به دامنه، وبهوک و پورت ورودی نیاز ندارد.
 
-## Features
+## راه‌اندازی
 
-- User-friendly Telegram bot interface
-- AI-powered photo editing via browser automation
-- Secure payment processing with cryptocurrency
-- Protected previews before payment
-- Admin panel for monitoring and management
-- Modular architecture for easy extension
-- Dockerized for easy deployment
+از ریشهٔ پروژه اجرا کنید. از دیتابیس تازه استفاده کنید. در صورت ارتقا از نسخهٔ قبلی، ابتدا از دیتابیس و فایل‌ها بکاپ بگیرید. مهاجرت خودکار نسخهٔ قدیمی انجام نمی‌شود.
 
-## Installation
-
-1. Clone the repository:
-   ```bash
-   git clone https://github.com/yourusername/PhotoForgeBot.git
-   cd PhotoForgeBot
-   ```
-
-2. Create a `.env` file based on `.env.example` and fill in your credentials.
-
-3. Build and run with Docker Compose:
-   ```bash
-   docker-compose up --build
-   ```
-
-4. Start the bot by sending `/start` to your Telegram bot.
-
-## Configuration
-
-Configure your bot in the `.env` file:
-
-- `TELEGRAM_BOT_TOKEN`: Your Telegram bot token from BotFather
-- Database configuration (for PostgreSQL or SQLite)
-- Payment settings for cryptocurrency
-- Preview image settings
-- Admin IDs for accessing admin panel
-
-## Development
-
-To run the bot locally without Docker:
-
-1. Install dependencies:
-   ```bash
-   pip install -r requirements.txt
-   ```
-
-2. Set up environment variables in `.env` file.
-
-3. Run the bot:
-   ```bash
-   uvicorn app.main:app --host 0.0.0.0 --port 8000 --reload
-   ```
-
-## Testing
-
-Run tests with:
-```bash
-pytest tests/
+```sh
+umask 077
+cp .env.example .env
 ```
 
-## Contributing
+چهار مقدار اول را در فایل محلی .env وارد کنید. این فایل و پوشه‌های data و storage را کامیت نکنید. ادمین باید یک بار در چت خصوصی ربات /start بزند.
 
-Contributions are welcome! Please open an issue or submit a pull request.
+```sh
+docker compose up -d --build
+docker compose logs -f bot
+```
 
-## License
+اجرای مستقیم به‌جای Docker
 
-This project is licensed under the MIT License.
+```sh
+python3.11 -m venv .venv
+. .venv/bin/activate
+python -m pip install aiogram==3.34.0 httpx==0.28.1 Pillow==12.2.0 aiosqlite==0.22.1 pydantic-settings==2.15.0
+python -m bot.main
+```
+
+## متغیرها
+
+| نام | پیش‌فرض و کاربرد |
+|---|---|
+| BOT_TOKEN | توکن BotFather |
+| ADMIN_ID | شناسه عددی تلگرام ادمین |
+| VENICE_API_KEY | کلید Venice |
+| CRYPTOPAY_TOKEN | توکن برنامه Crypto Pay |
+| CRYPTOPAY_USE_FIAT | false برای قرارداد سفارشی با currency. برای API رسمی true بگذارید تا fiat ارسال شود |
+| PRICE_USD | 1.00 دلار برای هر سفارش |
+| DAILY_PREVIEW_CAP | 20 در روز UTC، صفر برای بستن پیش‌نمایش |
+| API_CONCURRENCY | 2 ادیت هم‌زمان |
+| BLUR_RADIUS | 5 پیکسل |
+| WATERMARK | PhotoForge، با فونت داخلی لاتین |
+| PREVIEW_TTL | 120 ثانیه تا حذف پیام عکس |
+| PREVIEW_TIMEOUT | 2700 ثانیه تا رد خودکار |
+| FILE_TTL | 172800 ثانیه، بیشتر از زمان انتظار و پردازش سفارش انتخاب کنید |
+| DB_PATH | data/bot.sqlite |
+| STORAGE_DIR | storage |
+
+مسیرهای پیش‌فرض Compose در دو volume مجزا نگهداری می‌شوند. اگر مسیرها را تغییر می‌دهید mount را نیز تغییر دهید. به کاربر nobody دسترسی خواندن نمونه‌ها و prompts.json بدهید.
+
+## کاربری
+
+در prompts.json فقط مقدارها را تغییر بدهید و ربات را ری‌استارت کنید. برچسب خالی نام کلید را نشان می‌دهد. دستور خالی به preset_1 برمی‌گردد. اگر آن هم خالی باشد فاکتور صادر نمی‌شود. custom مستقل است. در خرید ابتدا گزینه و در صورت نیاز توضیح را انتخاب کنید و سپس عکس سفارش را بفرستید. /menu سفارش باز و تلاش مجدد را نشان می‌دهد. وضعیت گفتگوی پیش از ثبت سفارش در حافظه است.
+
+برای نمونه‌ها فایل‌های JPG، PNG یا WebP بدون اطلاعات شخصی در samples بگذارید. فایل‌ها بدون تغییر فرستاده می‌شوند. اگر کمتر از چهار نمونه دارید همه ارسال می‌شوند.
+
+برای ارسال پیش‌نمایش، عکس ادیت‌شده را مستقیماً روی کارت ادمین ریپلای کنید. دکمهٔ ارسال راهنما را نشان می‌دهد. رد و انقضا سهمیه مصرف نمی‌کنند. عکس ورودی ثابت و حداقل ۵۱۲ پیکسل در هر بعد، حداکثر ۱۰ مگابایت و ۲۵ مگاپیکسل باشد.
+
+- /on و /off پذیرش سفارش را باز و بسته می‌کنند. سفارش‌های پرداخت‌شده ادامه دارند.
+- /reload_samples فهرست نمونه‌ها را تازه می‌کند.
+- /broadcast به همراه متن، پیام همگانی می‌فرستد.
+- /stats درآمد تأییدشده و تعداد درخواست‌های منطقی ادیت را نشان می‌دهد. هزینه واقعی اعتبار از پاسخ تعریف‌شده قابل استخراج نیست.
+
+## بررسی پیش از فروش
+
+[مستندات Crypto Pay](https://help.send.tg/en/articles/10279948-crypto-pay-api) برای پرداخت دلاری fiat را لازم می‌داند. برای سرویس رسمی CRYPTOPAY_USE_FIAT=true تنظیم کنید و یک خرید کم‌مبلغ آزمایشی انجام دهید. مدل‌ها، پارامترها و قالب پاسخ Venice طبق قرارداد پروژه‌اند. پیش از پذیرش مشتری با کلید واقعی تست کنید.
+
+فاکتور ۳۰ دقیقه اعتبار دارد و بررسی هر ۵ ثانیه تا ۳۵ دقیقه انجام می‌شود. در قطعی طولانی، سفارش‌های expired را با پنل پرداخت تطبیق دهید. تأیید تکراری همان فاکتور سفارش جدید ایجاد نمی‌کند. اگر ربات حین ارسال قطع شد، قبل از تلاش دوباره سابقه تحویل را بررسی کنید. ارسال تلگرام و ثبت SQLite یک تراکنش مشترک ندارند.
+
+پاکسازی دقیقه‌ای فقط فایل‌های محلی job- را پوشش می‌دهد. متن سفارش و سوابق در دیتابیس و کارت‌ها در تلگرام باقی می‌مانند. دسترسی را محدود کنید. سطح DEBUG را در محیط عملیاتی فعال نکنید چون پاسخ غیرمنتظره Venice ممکن است دادهٔ عکس داشته باشد.
