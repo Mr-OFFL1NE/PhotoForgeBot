@@ -43,6 +43,7 @@ def sanitize(raw: bytes) -> bytes:
                 raise BadImage
             src.draft("RGB", (1600, 1600))
             with src.convert("RGB") as pixels:
+                src.close()
                 clean = Image.new("RGB", pixels.size)
                 clean.paste(pixels)
         size = clean.size

@@ -1,36 +1,40 @@
+from __future__ import annotations
+
 import os
 import hashlib
 import asyncio, json, logging, random, time, uuid
 from pathlib import Path
 from typing import Any, Coroutine
-import httpx
-from aiogram import Bot, Dispatcher, F
-from aiogram.types import (
-    Message,
-    CallbackQuery,
-    BufferedInputFile,
-    InputMediaDocument,
-    ErrorEvent,
-)
-from aiogram.exceptions import (
-    TelegramAPIError,
-    TelegramRetryAfter,
-    TelegramBadRequest,
-    TelegramForbiddenError,
-)
-from aiogram.fsm.state import State, StatesGroup
-from aiogram.fsm.context import FSMContext
-from aiogram.fsm.storage.memory import SimpleEventIsolation
-from . import admin, sanitize, storage, preview, venice, keyboards as kb, texts as t
-from .config import Settings
-from .db import DB
-from .limits import Limits
-from .payments import Pay, PaymentError
 
+# Spawned image workers only need bot.sanitize and its dependencies.
+if __name__ != "__mp_main__":
+    import httpx
+    from aiogram import Bot, Dispatcher, F
+    from aiogram.types import (
+        Message,
+        CallbackQuery,
+        BufferedInputFile,
+        InputMediaDocument,
+        ErrorEvent,
+    )
+    from aiogram.exceptions import (
+        TelegramAPIError,
+        TelegramRetryAfter,
+        TelegramBadRequest,
+        TelegramForbiddenError,
+    )
+    from aiogram.fsm.state import State, StatesGroup
+    from aiogram.fsm.context import FSMContext
+    from aiogram.fsm.storage.memory import SimpleEventIsolation
+    from . import admin, sanitize, storage, preview, venice, keyboards as kb, texts as t
+    from .config import Settings
+    from .db import DB
+    from .limits import Limits
+    from .payments import Pay, PaymentError
 
-class Flow(StatesGroup):
-    waiting_photo = State()
-    waiting_custom = State()
+    class Flow(StatesGroup):
+        waiting_photo = State()
+        waiting_custom = State()
 
 
 class App:
