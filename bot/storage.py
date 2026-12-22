@@ -1,6 +1,5 @@
 import asyncio, hashlib, time
 from pathlib import Path
-from . import sanitize
 
 
 async def save(path: Path, data: bytes) -> str:
@@ -29,14 +28,11 @@ async def sweep(root: Path, ttl: int) -> None:
     await asyncio.to_thread(remove)
 
 
-async def samples() -> list[bytes]:
-    result = []
-    for path in await asyncio.to_thread(lambda: list(Path("samples").iterdir())):
-        if path.name.startswith("."):
-            continue
-        try:
-            if (await asyncio.to_thread(path.stat)).st_size <= sanitize.LIMIT:
-                result.append(await sanitize.run(await read(path)))
-        except (OSError, sanitize.BadImage):
-            continue
-    return result
+async def samples() -> list[Path]:
+    return await asyncio.to_thread(
+        lambda: [
+            p
+            for p in Path("samples").glob("*")
+            if not p.name.startswith(".") and p.is_file()
+        ]
+    )

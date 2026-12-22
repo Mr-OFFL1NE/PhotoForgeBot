@@ -370,7 +370,16 @@ class App:
             await self.notify(u, "۳۰ ثانیه صبر کن.")
             return
         self.cool[u] = time.monotonic() + 30
-        files = random.sample(self.files, min(4, len(self.files)))
+        files = []
+        for path in random.sample(self.files, min(4, len(self.files))):
+            try:
+                if (await asyncio.to_thread(path.stat)).st_size <= sanitize.LIMIT:
+                    files.append(await sanitize.run(await storage.read(path)))
+            except (OSError, sanitize.BadImage):
+                continue
+        if not files:
+            await self.notify(u, "فعلاً نمونه نداریم")
+            return
         if len(files) == 1:
             messages = [
                 await self.bot.send_document(
