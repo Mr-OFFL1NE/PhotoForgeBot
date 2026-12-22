@@ -1,3 +1,5 @@
+import arabic_reshaper
+from bidi.algorithm import get_display
 import logging
 from pathlib import Path
 import io
@@ -14,7 +16,7 @@ def render(data: bytes, radius: float, mark: str) -> bytes:
         img = im.convert("RGB").filter(ImageFilter.GaussianBlur(radius))
     size = max(14, img.width // 24)
     try:
-        font = ImageFont.truetype(str(FONT), size)
+        font = ImageFont.truetype(str(FONT), size, layout_engine=ImageFont.Layout.BASIC)
         box = font.getbbox("م")
         if (
             not box
@@ -27,6 +29,8 @@ def render(data: bytes, radius: float, mark: str) -> bytes:
         if any("\u0600" <= char <= "\u06ff" for char in mark):
             logging.warning("Persian watermark may render incorrectly")
         font = ImageFont.load_default(size=size)
+    if any("\u0600" <= char <= "\u06ff" for char in mark):
+        mark = get_display(arabic_reshaper.reshape(mark))
     draw = ImageDraw.Draw(img, "RGBA")
     draw.text(
         (img.width - 16, img.height - 16),
