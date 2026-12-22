@@ -281,11 +281,7 @@ class App:
     async def click(self, q: CallbackQuery, state: FSMContext) -> None:
         u = q.from_user.id
         ok = await self.allowed(u)
-        if (
-            u != self.c.admin_id
-            and not ok
-            and not (q.data or "").startswith("retry:")
-        ):
+        if u != self.c.admin_id and not ok and not (q.data or "").startswith("retry:"):
             return
         await q.answer()
         action, _, value = (q.data or "").partition(":")
@@ -509,9 +505,16 @@ class App:
         except Exception:
             logging.warning("Invoice persistence failed")
             try:
-                await self.db.transition(j, "creating", "draft")
+                await self.db.run(
+                    "INSERT INTO invoice_recovery(job_id,invoice_id,url) VALUES(?,?,?)",
+                    j,
+                    invoice,
+                    url,
+                )
             except Exception:
-                logging.error("Unable to restore invoice draft")
+                logging.error("Invoice recovery write failed")
+                await self.notify(u, t.ERROR)
+                return
             await self.notify(
                 u,
                 "لینک ساخته شد ولی ثبت نشد؛ اگر پرداخت کردی به پشتیبانی بگو",
@@ -524,6 +527,8 @@ class App:
         while True:
             start = time.monotonic()
             try:
+                if await self.db.one("SELECT 1 FROM invoice_recovery LIMIT 1"):
+                    await self.db.recover_invoices()
                 for row in await self.db.run(
                     "SELECT * FROM jobs WHERE status='waiting' ORDER BY expires_at"
                 ):
