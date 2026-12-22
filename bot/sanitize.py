@@ -68,7 +68,11 @@ def sanitize(raw: bytes) -> bytes:
                 size = src.size
                 src.close()
                 src._decoder = None  # Release the animation canvases before allocating.
-                src = webp_pixels(raw, size)
+                try:
+                    src = webp_pixels(raw, size)
+                except (AttributeError, OSError):
+                    logging.debug("Native WebP decoder unavailable, using Pillow")
+                    src = Image.open(io.BytesIO(raw), formats=["WEBP"])
             if fmt == "JPEG":
                 src.draft("RGB", (1600, 1600))
             else:
