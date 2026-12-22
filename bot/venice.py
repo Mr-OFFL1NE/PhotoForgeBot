@@ -28,7 +28,7 @@ async def edit(
                         "output_format": "jpeg",
                     },
                 )
-                if not i and (response.status_code == 422 or response.is_server_error):
+                if not i and (response.status_code in (422, 429) or response.is_server_error):
                     continue
                 response.raise_for_status()
                 body = response.json()
