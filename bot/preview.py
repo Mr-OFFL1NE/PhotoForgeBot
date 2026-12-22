@@ -16,9 +16,16 @@ def render(data: bytes, radius: float, mark: str) -> bytes:
     try:
         font = ImageFont.truetype(str(FONT), size)
         box = font.getbbox("م")
-        if not box or box[2] <= box[0] or box[3] <= box[1]:
-            font = ImageFont.load_default(size=size)
+        if (
+            not box
+            or box[2] <= box[0]
+            or box[3] <= box[1]
+            or box == font.getbbox("\u0378")
+        ):
+            raise OSError("Missing Persian glyph")
     except (OSError, TypeError, AttributeError):
+        if any("\u0600" <= char <= "\u06ff" for char in mark):
+            logging.warning("Persian watermark may render incorrectly")
         font = ImageFont.load_default(size=size)
     draw = ImageDraw.Draw(img, "RGBA")
     draw.text(
