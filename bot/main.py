@@ -487,19 +487,21 @@ class App:
             await self.notify(u, t.ERROR, kb.pay(j, row["amount"]))
             return
         try:
-            await self.db.run(
-                "UPDATE jobs SET invoice_id=?,url=?,status='waiting',expires_at=datetime('now','localtime','+35 minutes') WHERE job_id=?",
+            saved = await self.db.one(
+                "UPDATE jobs SET invoice_id=?,url=?,status='waiting',expires_at=datetime('now','localtime','+35 minutes') WHERE job_id=? AND status='creating' RETURNING job_id",
                 invoice,
                 url,
                 j,
             )
+            if not saved:
+                raise RuntimeError("Order is no longer awaiting an invoice")
         except Exception:
             logging.warning("Invoice persistence failed")
             try:
                 await self.db.transition(j, "creating", "draft")
             except Exception:
                 logging.error("Unable to restore invoice draft")
-            await self.notify(u, "لینک ساخته شد ولی ثبت نشد", kb.link(url))
+            await self.notify(u, t.ERROR, kb.pay(j, row["amount"]))
             return
         await self.notify(u, "لینک پرداخت", kb.link(url))
 
