@@ -92,22 +92,6 @@ class App:
 
     async def message(self, msg: Message, state: FSMContext) -> None:
         u = msg.chat.id
-        if not await self.allowed(u):
-            failed = await self.db.one(
-                "SELECT job_id FROM jobs WHERE user_id=? AND paid_at IS NOT NULL AND status='failed' ORDER BY rowid DESC LIMIT 1",
-                u,
-            )
-            now = time.monotonic()
-            if failed and now >= self.retry_at.get(u, 0):
-                self.retry_at[u] = now + 60
-                self.retry_entries += 1
-                if self.retry_entries >= 1000:
-                    self.retry_at = {
-                        uid: end for uid, end in self.retry_at.items() if end > now
-                    }
-                    self.retry_entries = 0
-                await self.notify(u, t.RETRY, kb.retry(failed["job_id"]))
-            return
         text = (msg.text or "").strip()
         cmd, _, arg = text.partition(" ")
         if u == self.c.admin_id:
@@ -183,6 +167,22 @@ class App:
                 else:
                     await msg.answer("کارت معتبر نیست یا بسته شده.")
                 return
+        if not await self.allowed(u):
+            failed = await self.db.one(
+                "SELECT job_id FROM jobs WHERE user_id=? AND paid_at IS NOT NULL AND status='failed' ORDER BY rowid DESC LIMIT 1",
+                u,
+            )
+            now = time.monotonic()
+            if failed and now >= self.retry_at.get(u, 0):
+                self.retry_at[u] = now + 60
+                self.retry_entries += 1
+                if self.retry_entries >= 1000:
+                    self.retry_at = {
+                        uid: end for uid, end in self.retry_at.items() if end > now
+                    }
+                    self.retry_entries = 0
+                await self.notify(u, t.RETRY, kb.retry(failed["job_id"]))
+            return
         if cmd in ("/start", "/menu", "/cancel"):
             await state.clear()
             await msg.answer(
