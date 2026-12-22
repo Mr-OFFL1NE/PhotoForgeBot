@@ -1,3 +1,4 @@
+import logging
 from contextvars import ContextVar
 import sqlite3
 import asyncio
@@ -38,6 +39,7 @@ AND COALESCE((SELECT previews FROM daily_counter WHERE date=date('now','localtim
 class DB:
     async def open(self, path: Path, admin_id: int) -> None:
         self.lock = asyncio.Lock()
+        self.leak_warned = False
         self.inside = ContextVar("db_transaction", default=False)
         self.conn = await sql.connect(path, isolation_level=None)
         self.conn.row_factory = sql.Row
@@ -70,14 +72,23 @@ class DB:
 
     async def run(self, q: str, *args: object) -> list[sql.Row]:
         if self.inside.get():
-            raise RuntimeError("Inside a transaction use the yielded connection directly")
+            raise RuntimeError(
+                "Inside a transaction use the yielded connection directly"
+            )
         async with self.lock:
+            if self.conn.in_transaction and not self.leak_warned:
+                logging.warning(
+                    "Unexpected open SQLite transaction outside transaction context"
+                )
+                self.leak_warned = True
             return await self.conn.execute_fetchall(q, args)
 
     @asynccontextmanager
     async def transaction(self) -> AsyncIterator[sql.Connection]:
         if self.inside.get():
-            raise RuntimeError("Inside a transaction use the yielded connection directly")
+            raise RuntimeError(
+                "Inside a transaction use the yielded connection directly"
+            )
         async with self.lock:
             if self.conn.in_transaction:
                 raise RuntimeError("SQLite transaction already active")
