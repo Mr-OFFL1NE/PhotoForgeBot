@@ -1,9 +1,14 @@
-import arabic_reshaper
-from bidi.algorithm import get_display
 import logging
 from pathlib import Path
 import io
 from PIL import Image, ImageFilter, ImageDraw, ImageFont
+
+try:
+    import arabic_reshaper
+    from bidi.algorithm import get_display
+except ImportError:
+    arabic_reshaper = None
+    logging.warning("Persian shaping unavailable")
 
 FONT = Path(__file__).resolve().parent.parent / "assets" / "font.ttf"
 if not FONT.is_file():
@@ -29,7 +34,9 @@ def render(data: bytes, radius: float, mark: str) -> bytes:
         img = im.convert("RGB").filter(ImageFilter.GaussianBlur(radius))
     size = max(14, img.width // 24)
     original = mark
-    if any("\u0600" <= char <= "\u06ff" for char in mark):
+    if arabic_reshaper is not None and any(
+        "\u0600" <= char <= "\u06ff" for char in mark
+    ):
         mark = get_display(arabic_reshaper.reshape(mark))
     try:
         font = ImageFont.truetype(str(FONT), size, layout_engine=ImageFont.Layout.BASIC)
