@@ -14,6 +14,7 @@ from aiogram.types import (
 )
 from aiogram.exceptions import (
     TelegramAPIError,
+    TelegramRetryAfter,
     TelegramBadRequest,
     TelegramForbiddenError,
 )
@@ -75,7 +76,11 @@ class App:
 
     async def notify(self, u: int, text: str, keyboard: kb.Board | None = None) -> None:
         try:
-            await self.bot.send_message(u, text, reply_markup=keyboard)
+            try:
+                await self.bot.send_message(u, text, reply_markup=keyboard)
+            except TelegramRetryAfter as exc:
+                await asyncio.sleep(exc.retry_after)
+                await self.bot.send_message(u, text, reply_markup=keyboard)
         except TelegramAPIError:
             logging.warning("Notification failed")
 
