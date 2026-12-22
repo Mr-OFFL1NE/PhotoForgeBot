@@ -14,7 +14,7 @@ async def card(
         BufferedInputFile(data, filename="input.jpg"),
         caption=f"کاربر {uid} | نوبت {n}",
         reply_markup=kb.card(j),
-        protect_content=True,
+        protect_content=False,
     )
     await db.run("INSERT INTO admin_cards VALUES(?,?)", msg.message_id, j)
 
