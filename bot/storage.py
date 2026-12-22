@@ -31,7 +31,7 @@ async def samples() -> list[Path]:
     return await asyncio.to_thread(
         lambda: [
             p
-            for p in Path("samples").glob("*")
+            for p in (Path(__file__).resolve().parent.parent / "samples").glob("*")
             if not p.name.startswith(".") and p.is_file()
         ]
     )
