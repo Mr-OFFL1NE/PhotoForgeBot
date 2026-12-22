@@ -92,7 +92,7 @@ def sanitize(raw: bytes) -> bytes:
 
 def _worker(raw: bytes, writer: Connection) -> None:
     with writer:
-        resource.setrlimit(resource.RLIMIT_AS, (384 << 20, 384 << 20))
+        resource.setrlimit(resource.RLIMIT_AS, (256 << 20, 256 << 20))
         resource.setrlimit(resource.RLIMIT_CPU, (10, 10))
         try:
             writer.send_bytes(sanitize(raw))
