@@ -1,4 +1,3 @@
-import re
 import os
 import hashlib
 import asyncio, json, logging, random, time, uuid
@@ -115,13 +114,28 @@ class App:
                     )
                 except PaymentError:
                     await msg.answer(t.ERROR)
-                else:
-                    await msg.answer(f"invoice_id={invoice}\nbot_invoice_url={url}")
                 if capture:
-                    raw = capture[0].replace(
-                        self.c.cryptopay_token.get_secret_value(), "[redacted]"
-                    )
-                    raw = re.sub(r"[A-Za-z0-9:_-]{20,}", "[redacted]", raw)
+                    token = self.c.cryptopay_token.get_secret_value()
+                    raw = capture[0].replace(token, "[redacted]")
+                    try:
+                        result = json.loads(capture[0]).get("result", {})
+                    except (ValueError, AttributeError):
+                        result = {}
+                    if isinstance(result, dict) and result:
+                        fields = (
+                            "invoice_id",
+                            "status",
+                            "currency_type",
+                            "fiat",
+                            "currency",
+                            "amount",
+                            "payload",
+                            "bot_invoice_url",
+                        )
+                        summary = " | ".join(
+                            f"{key}={result.get(key, '-')} " for key in fields
+                        )
+                        await msg.answer(summary.replace(token, "[redacted]"))
                     for pos in range(0, len(raw), 3500):
                         await msg.answer(raw[pos : pos + 3500])
                 return
