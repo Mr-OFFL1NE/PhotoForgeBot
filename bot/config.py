@@ -1,6 +1,7 @@
+import re
 from pathlib import Path
 from decimal import Decimal
-from pydantic import Field, PositiveInt, SecretStr
+from pydantic import Field, PositiveInt, SecretStr, field_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 
@@ -25,3 +26,10 @@ class Settings(BaseSettings):
     cryptopay_use_fiat: bool = False
     accepted_assets: str = "TON,USDT,TRX,LTC,BTC"
     tz: str = "UTC"
+
+    @field_validator("accepted_assets")
+    @classmethod
+    def validate_assets(cls, value: str) -> str:
+        if not re.fullmatch(r"[A-Z]+(?:,[A-Z]+)*", value):
+            raise ValueError("Expected comma-separated uppercase asset codes")
+        return value
