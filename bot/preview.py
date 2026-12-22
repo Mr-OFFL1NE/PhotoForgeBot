@@ -15,8 +15,8 @@ def render(data: bytes, radius: float, mark: str) -> bytes:
     size = max(14, img.width // 24)
     try:
         font = ImageFont.truetype(str(FONT), size)
-        mask = font.getmask("م")
-        if not mask.getbbox() or bytes(mask) == bytes(font.getmask(chr(0x10FFFF))):
+        box = font.getbbox("م")
+        if not box or box[2] <= box[0] or box[3] <= box[1]:
             font = ImageFont.load_default(size=size)
     except (OSError, TypeError, AttributeError):
         font = ImageFont.load_default(size=size)
