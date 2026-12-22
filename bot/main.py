@@ -522,6 +522,7 @@ class App:
                 ):
                     j = row["job_id"]
                     paid = None
+                    attempt = 0
                     for attempt in range(2):
                         try:
                             async with asyncio.timeout(10):
@@ -538,7 +539,7 @@ class App:
                                 break
                     if paid:
                         await self.db.confirm(j, row["invoice_id"])
-                    elif paid is False:
+                    elif paid is False or attempt == 1:
                         await self.db.run(
                             "UPDATE jobs SET status='expired' WHERE job_id=? AND status='waiting' AND expires_at<=datetime('now','localtime')",
                             j,
