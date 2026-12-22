@@ -1,3 +1,4 @@
+import ctypes
 import logging
 import asyncio, multiprocessing, resource
 from multiprocessing.connection import Connection
@@ -11,6 +12,28 @@ LIMIT = 10 << 20
 
 class BadImage(ValueError):
     """Invalid or unsupported image."""
+
+
+def webp_pixels(raw: bytes, size: tuple[int, int]) -> Image.Image:
+    # Pillow's animation decoder retains several full canvases even for stills.
+    # Decode into one bounded four-channel buffer shared with Pillow.
+    from PIL import _webp
+
+    decode = ctypes.CDLL(_webp.__file__).WebPDecodeRGBAInto
+    decode.argtypes = [
+        ctypes.c_char_p,
+        ctypes.c_size_t,
+        ctypes.c_void_p,
+        ctypes.c_size_t,
+        ctypes.c_int,
+    ]
+    decode.restype = ctypes.c_void_p
+    width, height = size
+    buffer = bytearray(width * height * 4)
+    output = (ctypes.c_ubyte * len(buffer)).from_buffer(buffer)
+    if not decode(raw, len(raw), output, len(buffer), width * 4):
+        raise BadImage
+    return Image.frombuffer("RGBX", size, buffer, "raw", "RGBX", 0, 1)
 
 
 def sanitize(raw: bytes) -> bytes:
@@ -41,7 +64,15 @@ def sanitize(raw: bytes) -> bytes:
                 and bytes.fromhex("0000000049454e44ae426082") not in raw[-32:]
             ):
                 raise BadImage
-            src.draft("RGB", (1600, 1600))
+            if fmt == "WEBP" and large > 1600:
+                size = src.size
+                src.close()
+                src._decoder = None  # Release the animation canvases before allocating.
+                src = webp_pixels(raw, size)
+            if fmt == "JPEG":
+                src.draft("RGB", (1600, 1600))
+            else:
+                src.thumbnail((1600, 1600), Image.Resampling.BOX, reducing_gap=None)
             with src.convert("RGB") as pixels:
                 src.close()
                 clean = Image.new("RGB", pixels.size)
@@ -121,6 +152,7 @@ async def run(raw: bytes) -> bytes:
         except (OSError, EOFError, TimeoutError) as exc:
             raise BadImage from exc
         finally:
+
             def cleanup() -> None:
                 if start_failed:
                     try:
@@ -145,7 +177,9 @@ async def run(raw: bytes) -> bytes:
                             try:
                                 proc.close()
                             except ValueError:
-                                logging.warning("Sanitizer still alive after final join")
+                                logging.warning(
+                                    "Sanitizer still alive after final join"
+                                )
 
             task = asyncio.create_task(asyncio.to_thread(cleanup))
             try:
