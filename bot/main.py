@@ -517,7 +517,11 @@ class App:
                     raise RuntimeError("Invoice belongs to another order")
             except Exception:
                 logging.error("Invoice recovery write failed")
-                await self.notify(u, t.ERROR)
+                try:
+                    await self.db.transition(j, "creating", "draft")
+                except Exception:
+                    logging.error("Unable to restore invoice draft")
+                await self.notify(u, t.ERROR, kb.pay(j, row["amount"]))
                 return
             await self.notify(
                 u,
