@@ -46,6 +46,7 @@ class App:
             c.accepted_assets,
         )
         self.cool: dict[int, float] = {}
+        self.retry_at: dict[int, float] = {}
         self.tasks: set[asyncio.Task[None]] = set()
         self.dp = Dispatcher(events_isolation=SimpleEventIsolation())
         self.dp.message.register(self.message, F.chat.type == "private")
@@ -86,10 +87,13 @@ class App:
     async def message(self, msg: Message, state: FSMContext) -> None:
         u = msg.chat.id
         if not await self.allowed(u):
-            for failed in await self.db.run(
-                "SELECT job_id FROM jobs WHERE user_id=? AND paid_at IS NOT NULL AND status='failed'",
+            failed = await self.db.one(
+                "SELECT job_id FROM jobs WHERE user_id=? AND paid_at IS NOT NULL AND status='failed' ORDER BY rowid DESC LIMIT 1",
                 u,
-            ):
+            )
+            now = time.monotonic()
+            if failed and now >= self.retry_at.get(u, 0):
+                self.retry_at[u] = now + 60
                 await self.notify(u, t.RETRY, kb.retry(failed["job_id"]))
             return
         text = (msg.text or "").strip()
