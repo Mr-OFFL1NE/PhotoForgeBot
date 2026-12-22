@@ -657,6 +657,9 @@ class App:
                 )
                 if deleted:
                     await conn.execute(
+                        "DELETE FROM invoice_recovery WHERE job_id=?", (row["job_id"],)
+                    )
+                    await conn.execute(
                         "DELETE FROM admin_cards WHERE job_id=?", (row["job_id"],)
                     )
                     await conn.execute(

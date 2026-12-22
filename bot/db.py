@@ -207,6 +207,9 @@ class DB:
     async def prune_history(self) -> None:
         async with self.transaction() as conn:
             await conn.execute(
+                "DELETE FROM invoice_recovery WHERE job_id NOT IN (SELECT job_id FROM jobs)"
+            )
+            await conn.execute(
                 "DELETE FROM daily_counter WHERE date<date('now','localtime','-30 days')"
             )
             await conn.execute(
