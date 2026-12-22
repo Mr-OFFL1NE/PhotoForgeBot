@@ -136,7 +136,7 @@ async def run(raw: bytes) -> bytes:
                         try:
                             proc.close()
                         except ValueError:
-                            proc.join(1)
+                            proc.join(2)
                             proc.close()
 
             task = asyncio.create_task(asyncio.to_thread(cleanup))
