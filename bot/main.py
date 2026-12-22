@@ -616,7 +616,7 @@ class App:
         ):
             path = Path(row["file_path"])
             if row["status"] == "done" and await asyncio.to_thread(
-                lambda: path.exists() or path.with_suffix(".out").exists()
+                lambda path=path: path.exists() or path.with_suffix(".out").exists()
             ):
                 continue
             candidates.append(row)
@@ -663,11 +663,17 @@ class App:
         try:
             self.prompts = json.loads(await storage.read("config/prompts.json"))
             if not isinstance(self.prompts, dict) or not all(
-                isinstance(v, dict) and "prompt" in v and "label" in v
-                for v in self.prompts.values()
+                isinstance(v, dict)
+                and isinstance(v.get("label"), str)
+                and (
+                    isinstance(v.get("prompt"), str)
+                    or (key == "custom" and v.get("prompt") is None)
+                )
+                and 0 < len(key.encode()) <= 59
+                for key, v in self.prompts.items()
             ):
                 self.prompts = {}
-        except (OSError, json.JSONDecodeError, UnicodeDecodeError):
+        except (OSError, json.JSONDecodeError, UnicodeError):
             logging.error("Cannot load config/prompts.json")
             self.prompts = {}
         try:
