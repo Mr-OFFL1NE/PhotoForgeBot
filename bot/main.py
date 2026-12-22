@@ -509,7 +509,11 @@ class App:
                 await self.db.transition(j, "creating", "draft")
             except Exception:
                 logging.error("Unable to restore invoice draft")
-            await self.notify(u, t.ERROR, kb.pay(j, row["amount"]))
+            await self.notify(
+                u,
+                "لینک ساخته شد ولی ثبت نشد؛ اگر پرداخت کردی به پشتیبانی بگو",
+                kb.link(url),
+            )
             return
         await self.notify(u, "لینک پرداخت", kb.link(url))
 
