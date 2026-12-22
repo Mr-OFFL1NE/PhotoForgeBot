@@ -505,12 +505,16 @@ class App:
         except Exception:
             logging.warning("Invoice persistence failed")
             try:
-                await self.db.run(
-                    "INSERT INTO invoice_recovery(job_id,invoice_id,url) VALUES(?,?,?)",
+                stored = await self.db.one(
+                    "INSERT OR REPLACE INTO invoice_recovery(job_id,invoice_id,url) SELECT ?,?,? WHERE NOT EXISTS (SELECT 1 FROM invoice_recovery WHERE invoice_id=? AND job_id<>?) RETURNING job_id",
                     j,
                     invoice,
                     url,
+                    invoice,
+                    j,
                 )
+                if not stored:
+                    raise RuntimeError("Invoice belongs to another order")
             except Exception:
                 logging.error("Invoice recovery write failed")
                 await self.notify(u, t.ERROR)
