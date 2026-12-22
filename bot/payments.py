@@ -1,3 +1,4 @@
+import logging
 from . import texts
 from decimal import Decimal, InvalidOperation
 from typing import Any
@@ -17,13 +18,23 @@ class Pay:
         self.use_fiat = use_fiat
         self.assets = accepted_assets
 
-    async def request(self, method: str, data: dict[str, Any]) -> dict[str, Any]:
+    async def request(
+        self, method: str, data: dict[str, Any], capture: list[str] | None = None
+    ) -> dict[str, Any]:
         try:
             r = await self.client.post(
                 "https://pay.crypt.bot/api/" + method,
                 headers={"Crypto-Pay-API-Token": self.key},
                 json=data,
             )
+            if r.is_error:
+                logging.warning(
+                    "Crypto Pay HTTP %s %r",
+                    r.status_code,
+                    r.text.replace(self.key, "[redacted]"),
+                )
+            if capture is not None:
+                capture.append(r.text)
             r.raise_for_status()
             body = r.json()
             if body["ok"] is not True or not isinstance(body["result"], dict):
@@ -32,7 +43,9 @@ class Pay:
         except (httpx.HTTPError, ValueError, KeyError, TypeError) as exc:
             raise PaymentError from exc
 
-    async def create(self, job: str, amount: str) -> tuple[str, str]:
+    async def create(
+        self, job: str, amount: str, capture: list[str] | None = None
+    ) -> tuple[str, str]:
         result = await self.request(
             "createInvoice",
             dict(
@@ -46,6 +59,7 @@ class Pay:
                 allow_comments=False,
                 allow_anonymous=True,
             ),
+            capture,
         )
         invoice = str(result.get("invoice_id"))
         url = str(result.get("bot_invoice_url"))

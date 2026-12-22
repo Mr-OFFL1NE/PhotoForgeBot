@@ -95,6 +95,23 @@ class App:
         text = (msg.text or "").strip()
         cmd, _, arg = text.partition(" ")
         if u == self.c.admin_id:
+            if cmd == "/paytest":
+                capture: list[str] = []
+                try:
+                    invoice, url = await self.pay.create(
+                        "test-" + uuid.uuid4().hex, f"{self.c.price_usd:.2f}", capture
+                    )
+                except PaymentError:
+                    await msg.answer(t.ERROR)
+                else:
+                    await msg.answer(f"invoice_id={invoice}\nbot_invoice_url={url}")
+                if capture:
+                    raw = capture[0].replace(
+                        self.c.cryptopay_token.get_secret_value(), "[redacted]"
+                    )
+                    for pos in range(0, len(raw), 2000):
+                        await msg.answer(raw[pos : pos + 2000])
+                return
             if cmd == "/stats":
                 await msg.answer(await admin.stats(self.db))
                 return
