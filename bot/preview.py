@@ -17,12 +17,10 @@ def render(data: bytes, radius: float, mark: str) -> bytes:
     size = max(14, img.width // 24)
     try:
         font = ImageFont.truetype(str(FONT), size, layout_engine=ImageFont.Layout.BASIC)
-        box = font.getbbox("م")
-        if (
-            not box
-            or box[2] <= box[0]
-            or box[3] <= box[1]
-            or box == font.getbbox("\u0378")
+        mask = font.getmask("م")
+        missing = font.getmask("\ue000")
+        if not (font.getlength("م") > 0 and mask.getbbox()) or (
+            mask.size == missing.size and bytes(mask) == bytes(missing)
         ):
             raise OSError("Missing Persian glyph")
     except (OSError, TypeError, AttributeError):
