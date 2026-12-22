@@ -605,15 +605,18 @@ class App:
                 lambda: path.exists() or path.with_suffix(".out").exists()
             ):
                 continue
-            if await self.db.one(
-                "DELETE FROM jobs WHERE job_id=? AND status=? AND (paid_at IS NULL OR status IN ('done','failed')) RETURNING job_id",
-                row["job_id"],
-                row["status"],
-            ):
-                await self.db.run(
-                    "DELETE FROM admin_cards WHERE job_id=?", row["job_id"]
+            async with self.db.transaction() as conn:
+                deleted = await conn.execute_fetchall(
+                    "DELETE FROM jobs WHERE job_id=? AND status=? AND (paid_at IS NULL OR status IN ('done','failed')) RETURNING job_id",
+                    (row["job_id"], row["status"]),
                 )
-                await self.db.run("DELETE FROM deletions WHERE job_id=?", row["job_id"])
+                if deleted:
+                    await conn.execute(
+                        "DELETE FROM admin_cards WHERE job_id=?", (row["job_id"],)
+                    )
+                    await conn.execute(
+                        "DELETE FROM deletions WHERE job_id=?", (row["job_id"],)
+                    )
 
     async def maintain(self) -> None:
         last = -float("inf")

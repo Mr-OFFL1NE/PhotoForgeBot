@@ -1,3 +1,6 @@
+import asyncio
+from contextlib import asynccontextmanager
+from collections.abc import AsyncIterator
 import time
 from pathlib import Path
 import aiosqlite as sql
@@ -32,6 +35,7 @@ AND COALESCE((SELECT previews FROM daily_counter WHERE date=date('now','localtim
 
 class DB:
     async def open(self, path: Path, admin_id: int) -> None:
+        self.lock = asyncio.Lock()
         self.conn = await sql.connect(path, isolation_level=None)
         self.conn.row_factory = sql.Row
         await self.run("DROP TRIGGER IF EXISTS previewed")
@@ -63,7 +67,19 @@ class DB:
         await self.run("UPDATE jobs SET status='cancelled' WHERE status='creating'")
 
     async def run(self, q: str, *args: object) -> list[sql.Row]:
-        return await self.conn.execute_fetchall(q, args)
+        async with self.lock:
+            return await self.conn.execute_fetchall(q, args)
+
+    @asynccontextmanager
+    async def transaction(self) -> AsyncIterator[sql.Connection]:
+        async with self.lock:
+            try:
+                await self.conn.execute("BEGIN IMMEDIATE")
+                yield self.conn
+                await self.conn.execute("COMMIT")
+            except BaseException:
+                await self.conn.rollback()
+                raise
 
     async def one(self, q: str, *args: object) -> sql.Row | None:
         return next(iter(await self.run(q, *args)), None)
