@@ -8,7 +8,6 @@ from aiogram.types import (
     CallbackQuery,
     BufferedInputFile,
     InputMediaDocument,
-    FSInputFile,
     ErrorEvent,
 )
 from aiogram.exceptions import (
@@ -19,7 +18,7 @@ from aiogram.exceptions import (
 from aiogram.fsm.state import State, StatesGroup
 from aiogram.fsm.context import FSMContext
 from aiogram.fsm.storage.memory import SimpleEventIsolation
-from . import admin, storage, preview, venice, keyboards as kb, texts as t
+from . import admin, sanitize, storage, preview, venice, keyboards as kb, texts as t
 from .config import Settings
 from .db import DB
 from .limits import Limits
@@ -111,7 +110,7 @@ class App:
                 if row:
                     try:
                         await self.deliver_preview(msg, row["job_id"], row["user_id"])
-                    except storage.InvalidPhoto:
+                    except sanitize.BadImage:
                         await msg.answer(t.INVALID)
                 else:
                     await msg.answer("کارت معتبر نیست یا بسته شده.")
@@ -148,7 +147,7 @@ class App:
         elif current == Flow.waiting_photo.state:
             try:
                 data = await self.download(msg)
-            except storage.InvalidPhoto:
+            except sanitize.BadImage:
                 await msg.answer(t.INVALID)
                 return
             info = await state.get_data()
@@ -161,12 +160,12 @@ class App:
 
     async def download(self, msg: Message) -> bytes:
         file = msg.photo[-1] if msg.photo else msg.document
-        if not file or (file.file_size or 0) > storage.LIMIT:
-            raise storage.InvalidPhoto
+        if not file or (file.file_size or 0) > sanitize.LIMIT:
+            raise sanitize.BadImage
         buf = await self.bot.download(file)
         if not buf:
-            raise storage.InvalidPhoto
-        return await asyncio.to_thread(storage.clean, buf.read())
+            raise sanitize.BadImage
+        return await sanitize.run(buf.read())
 
     async def submit(
         self, u: int, data: bytes, free: bool, preset: str, custom: str | None = None
@@ -334,13 +333,20 @@ class App:
         if len(files) == 1:
             messages = [
                 await self.bot.send_document(
-                    u, FSInputFile(files[0]), protect_content=True
+                    u,
+                    BufferedInputFile(files[0], filename="sample.jpg"),
+                    protect_content=True,
                 )
             ]
         else:
             messages = await self.bot.send_media_group(
                 u,
-                [InputMediaDocument(media=FSInputFile(p)) for p in files],
+                [
+                    InputMediaDocument(
+                        media=BufferedInputFile(p, filename="sample.jpg")
+                    )
+                    for p in files
+                ],
                 protect_content=True,
             )
         for msg in messages:

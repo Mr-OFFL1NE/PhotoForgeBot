@@ -1,32 +1,6 @@
-import asyncio, hashlib, io, time
+import asyncio, hashlib, time
 from pathlib import Path
-from PIL import Image, ImageOps
-
-LIMIT = 10 * 1024**2
-
-
-class InvalidPhoto(ValueError):
-    """Unsupported or oversized image."""
-
-
-def clean(raw: bytes) -> bytes:
-    try:
-        if len(raw) > LIMIT:
-            raise InvalidPhoto
-        with Image.open(io.BytesIO(raw), formats=["JPEG", "PNG", "WEBP"]) as src:
-            if (
-                min(src.size) < 512
-                or src.width * src.height > 25000000
-                or getattr(src, "is_animated", False)
-            ):
-                raise InvalidPhoto
-            im = ImageOps.exif_transpose(src).convert("RGB")
-            im.info.clear()
-            out = io.BytesIO()
-            im.save(out, "JPEG", quality=95)
-            return out.getvalue()
-    except Exception as exc:
-        raise InvalidPhoto from exc
+from . import sanitize
 
 
 async def save(path: Path, data: bytes) -> str:
@@ -55,11 +29,14 @@ async def sweep(root: Path, ttl: int) -> None:
     await asyncio.to_thread(remove)
 
 
-async def samples() -> list[Path]:
-    return await asyncio.to_thread(
-        lambda: [
-            p
-            for p in Path("samples").iterdir()
-            if p.is_file() and p.suffix.lower() in {".jpg", ".jpeg", ".png", ".webp"}
-        ]
-    )
+async def samples() -> list[bytes]:
+    result = []
+    for path in await asyncio.to_thread(lambda: list(Path("samples").iterdir())):
+        if path.name.startswith("."):
+            continue
+        try:
+            if (await asyncio.to_thread(path.stat)).st_size <= sanitize.LIMIT:
+                result.append(await sanitize.run(await read(path)))
+        except (OSError, sanitize.BadImage):
+            continue
+    return result
