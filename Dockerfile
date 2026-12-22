@@ -5,5 +5,6 @@ RUN pip install -r requirements.txt && mkdir data storage && chown nobody data s
 COPY bot/ bot/
 COPY prompts.json .
 COPY samples/ samples/
+COPY assets/ assets/
 USER nobody
 CMD ["python","-m","bot.main"]
