@@ -5,6 +5,16 @@ services:
     env_file: .env
     environment:
       TZ: ${TZ:-UTC}
+      PYTHONDONTWRITEBYTECODE: "1"
+    mem_limit: 512m
+    pids_limit: 128
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    read_only: true
+    tmpfs: ["/tmp"]
+    healthcheck:
+      test: ["CMD", "python", "-c", "import bot"]
+      interval: 60s
     volumes:
       - db:/app/data
       - photos:/app/storage
