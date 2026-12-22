@@ -37,6 +37,10 @@ class DB:
         await self.run("DROP TRIGGER IF EXISTS previewed")
         await self.conn.executescript(SCHEMA)
         if not await self.one(
+            "SELECT 1 FROM pragma_table_info('deletions') WHERE name='job_id'"
+        ):
+            await self.run("ALTER TABLE deletions ADD COLUMN job_id TEXT")
+        if not await self.one(
             "SELECT 1 FROM pragma_table_info('admin_cards') WHERE name='chat_id'"
         ):
             await self.run("BEGIN IMMEDIATE")

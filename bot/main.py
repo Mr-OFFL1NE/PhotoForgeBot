@@ -358,7 +358,7 @@ class App:
             await self.db.transition(j, "previewing", "pending_admin")
             raise
         await self.db.transition(j, "previewing", "previewed")
-        await self.expire(sent)
+        await self.expire(sent, j)
         await self.notify(u, t.MENU, kb.presets(self.prompts))
         await msg.answer("ارسال شد")
 
@@ -403,12 +403,13 @@ class App:
             await self.expire(msg)
         await self.notify(u, t.MENU, kb.presets(self.prompts))
 
-    async def expire(self, msg: Message) -> None:
+    async def expire(self, msg: Message, job_id: str | None = None) -> None:
         await self.db.run(
-            "INSERT OR REPLACE INTO deletions VALUES(?,?,unixepoch()+?)",
+            "INSERT OR REPLACE INTO deletions(uid,mid,due,job_id) VALUES(?,?,unixepoch()+?,?)",
             msg.chat.id,
             msg.message_id,
             self.c.preview_ttl,
+            job_id,
         )
         self.spawn(self.delete(msg.chat.id, msg.message_id, self.c.preview_ttl))
 
@@ -575,11 +576,15 @@ class App:
                 lambda: path.exists() or path.with_suffix(".out").exists()
             ):
                 continue
-            await self.db.run(
-                "DELETE FROM jobs WHERE job_id=? AND status=? AND (paid_at IS NULL OR status='done')",
+            if await self.db.one(
+                "DELETE FROM jobs WHERE job_id=? AND status=? AND (paid_at IS NULL OR status='done') RETURNING job_id",
                 row["job_id"],
                 row["status"],
-            )
+            ):
+                await self.db.run(
+                    "DELETE FROM admin_cards WHERE job_id=?", row["job_id"]
+                )
+                await self.db.run("DELETE FROM deletions WHERE job_id=?", row["job_id"])
 
     async def maintain(self) -> None:
         last = -float("inf")
