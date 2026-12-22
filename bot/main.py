@@ -445,12 +445,21 @@ class App:
             await self.db.transition(j, "creating", "draft")
             await self.notify(u, t.ERROR, kb.pay(j, row["amount"]))
             return
-        await self.db.run(
-            "UPDATE jobs SET invoice_id=?,url=?,status='waiting',expires_at=datetime('now','localtime','+35 minutes') WHERE job_id=?",
-            invoice,
-            url,
-            j,
-        )
+        try:
+            await self.db.run(
+                "UPDATE jobs SET invoice_id=?,url=?,status='waiting',expires_at=datetime('now','localtime','+35 minutes') WHERE job_id=?",
+                invoice,
+                url,
+                j,
+            )
+        except Exception:
+            logging.warning("Invoice persistence failed")
+            try:
+                await self.db.transition(j, "creating", "draft")
+            except Exception:
+                logging.error("Unable to restore invoice draft")
+            await self.notify(u, "لینک ساخته شد ولی ثبت نشد", kb.link(url))
+            return
         await self.notify(u, "لینک پرداخت", kb.link(url))
 
     async def poll(self) -> None:
