@@ -369,9 +369,16 @@ class App:
 
     async def deliver_preview(self, msg: Message, j: str, u: int) -> None:
         raw = await self.download(msg)
-        data = await asyncio.to_thread(
-            preview.render, raw, self.c.blur_radius, self.c.watermark
-        )
+        try:
+            data = await asyncio.to_thread(
+                preview.render, raw, self.c.blur_radius, self.c.watermark
+            )
+        except sanitize.BadImage:
+            raise
+        except Exception as exc:
+            logging.warning("Preview render failed: %s", type(exc).__name__)
+            await msg.answer(t.ERROR)
+            return
         if not await self.db.one(
             "UPDATE jobs SET status='previewing' WHERE job_id=? AND status='pending_admin' AND expires_at>datetime('now','localtime') RETURNING job_id",
             j,
