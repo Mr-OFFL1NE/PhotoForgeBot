@@ -221,7 +221,7 @@ class App:
             prompt,
             price,
             free,
-            self.c.preview_timeout if free else min(1800, self.c.file_ttl),
+            self.c.preview_timeout if free else min(2400, self.c.file_ttl),
             self.limits.cap,
         ):
             await asyncio.to_thread(path.unlink, missing_ok=True)
