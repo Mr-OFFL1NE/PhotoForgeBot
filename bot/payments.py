@@ -1,3 +1,4 @@
+from . import texts
 from decimal import Decimal, InvalidOperation
 from typing import Any
 import httpx
@@ -38,7 +39,7 @@ class Pay:
                 **({"fiat": "USD"} if self.use_fiat else {"currency": "USD"}),
                 amount=amount,
                 accepted_assets="TON,USDT,TRX,LTC,BTC",
-                description="Photo edit",
+                description=texts.DESCRIPTION,
                 payload=job,
                 expires_in=1800,
                 allow_comments=False,
