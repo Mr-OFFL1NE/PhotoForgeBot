@@ -1,3 +1,4 @@
+import sqlite3
 import asyncio
 from contextlib import asynccontextmanager
 from collections.abc import AsyncIterator
@@ -72,12 +73,15 @@ class DB:
     @asynccontextmanager
     async def transaction(self) -> AsyncIterator[sql.Connection]:
         async with self.lock:
+            await self.conn.execute("BEGIN IMMEDIATE")
             try:
-                await self.conn.execute("BEGIN IMMEDIATE")
                 yield self.conn
                 await self.conn.execute("COMMIT")
             except BaseException:
-                await self.conn.rollback()
+                try:
+                    await self.conn.rollback()
+                except sqlite3.OperationalError:
+                    pass
                 raise
 
     async def one(self, q: str, *args: object) -> sql.Row | None:
