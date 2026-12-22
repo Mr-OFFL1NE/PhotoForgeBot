@@ -110,7 +110,8 @@ class App:
                 return
             if msg.reply_to_message and (msg.photo or msg.document):
                 row = await self.db.one(
-                    "SELECT jobs.* FROM jobs JOIN admin_cards USING(job_id) WHERE message_id=? AND status='pending_admin' AND expires_at>datetime('now')",
+                    "SELECT jobs.* FROM jobs JOIN admin_cards USING(job_id) WHERE chat_id=? AND message_id=? AND status='pending_admin' AND expires_at>datetime('now')",
+                    u,
                     msg.reply_to_message.message_id,
                 )
                 if row:
@@ -248,8 +249,9 @@ class App:
             if u != self.c.admin_id:
                 return
             row = await self.db.one(
-                "SELECT user_id FROM jobs JOIN admin_cards USING(job_id) WHERE job_id=? AND message_id=? AND status='pending_admin'",
+                "SELECT user_id FROM jobs JOIN admin_cards USING(job_id) WHERE job_id=? AND chat_id=? AND message_id=? AND status='pending_admin'",
                 value,
+                u,
                 q.message.message_id,
             )
             if not row:
@@ -556,7 +558,7 @@ class App:
         except (OSError, json.JSONDecodeError, UnicodeDecodeError):
             logging.error("Cannot load prompts.json")
             self.prompts = {}
-        await self.db.open(self.c.db_path)
+        await self.db.open(self.c.db_path, self.c.admin_id)
         try:
             for row in await self.db.run(
                 "SELECT *,due-unixepoch() delay FROM deletions"

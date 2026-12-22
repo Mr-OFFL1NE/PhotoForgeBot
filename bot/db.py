@@ -6,7 +6,7 @@ SCHEMA = """
 PRAGMA journal_mode=WAL;
 CREATE TABLE IF NOT EXISTS users(user_id INTEGER PRIMARY KEY, previews_used INTEGER DEFAULT 0, free_preview_left INTEGER DEFAULT 1, paid_count INTEGER DEFAULT 0, last_preview_at TEXT, banned INTEGER DEFAULT 0);
 CREATE TABLE IF NOT EXISTS jobs(job_id TEXT PRIMARY KEY, user_id INTEGER, file_hash TEXT, file_path TEXT, preset TEXT, custom_prompt TEXT, status TEXT, invoice_id TEXT UNIQUE, created_at TEXT, expires_at TEXT, paid_at TEXT, prompt TEXT, amount TEXT, url TEXT, queued REAL);
-CREATE TABLE IF NOT EXISTS admin_cards(message_id INTEGER PRIMARY KEY, job_id TEXT);
+CREATE TABLE IF NOT EXISTS admin_cards(chat_id INTEGER, message_id INTEGER, job_id TEXT, PRIMARY KEY(chat_id,message_id));
 CREATE TABLE IF NOT EXISTS daily_counter(date TEXT PRIMARY KEY, previews INTEGER DEFAULT 0);
 CREATE TABLE IF NOT EXISTS settings(id INTEGER PRIMARY KEY, enabled INTEGER, credits INTEGER);
 INSERT OR IGNORE INTO settings VALUES(1,1,0);
@@ -31,10 +31,24 @@ AND COALESCE((SELECT previews FROM daily_counter WHERE date=date('now')),0)
 
 
 class DB:
-    async def open(self, path: Path) -> None:
+    async def open(self, path: Path, admin_id: int) -> None:
         self.conn = await sql.connect(path, isolation_level=None)
         self.conn.row_factory = sql.Row
         await self.conn.executescript(SCHEMA)
+        if not await self.one(
+            "SELECT 1 FROM pragma_table_info('admin_cards') WHERE name='chat_id'"
+        ):
+            await self.run("BEGIN IMMEDIATE")
+            await self.run("ALTER TABLE admin_cards RENAME TO old_cards")
+            await self.run(
+                "CREATE TABLE admin_cards(chat_id INTEGER,message_id INTEGER,job_id TEXT,PRIMARY KEY(chat_id,message_id))"
+            )
+            await self.run(
+                "INSERT INTO admin_cards SELECT ?,message_id,job_id FROM old_cards",
+                admin_id,
+            )
+            await self.run("DROP TABLE old_cards")
+            await self.conn.commit()
         await self.run(
             "UPDATE jobs SET status='pending_admin' WHERE status='previewing'"
         )

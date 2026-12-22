@@ -16,7 +16,7 @@ async def card(
         reply_markup=kb.card(j),
         protect_content=False,
     )
-    await db.run("INSERT INTO admin_cards VALUES(?,?)", msg.message_id, j)
+    await db.run("INSERT INTO admin_cards VALUES(?,?,?)", admin, msg.message_id, j)
 
 
 async def stats(db: DB) -> str:
