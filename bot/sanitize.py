@@ -115,4 +115,8 @@ async def run(raw: bytes) -> bytes:
             finally:
                 if not reader.closed:
                     reader.close()
-                proc.close()
+                try:
+                    proc.close()
+                except ValueError:
+                    await asyncio.to_thread(proc.join, 1)
+                    proc.close()
