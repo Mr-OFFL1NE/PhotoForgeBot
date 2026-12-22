@@ -247,7 +247,7 @@ class App:
                 await admin.card(self.bot, self.db, self.c.admin_id, u, j, data, n)
             except Exception:
                 await self.reject(j, u)
-                raise
+                return
             await self.notify(u, f"ثبت شد، نفر {n} در صف")
         else:
             await self.notify(u, "پرداخت برای ادیت کامل", kb.pay(j, price))
