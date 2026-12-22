@@ -530,7 +530,7 @@ class App:
                                 break
                     if paid:
                         await self.db.confirm(j, row["invoice_id"])
-                    elif paid is False or attempt == 1:
+                    elif paid is False:
                         await self.db.run(
                             "UPDATE jobs SET status='expired' WHERE job_id=? AND status='waiting' AND expires_at<=datetime('now','localtime')",
                             j,

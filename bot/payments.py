@@ -71,6 +71,12 @@ class Pay:
         result = await self.request("getInvoices", {"invoice_ids": invoice})
         try:
             item = result["items"][0] if "items" in result else result
+            if str(item["invoice_id"]) != invoice or item["status"] not in (
+                "active",
+                "expired",
+                "paid",
+            ):
+                raise PaymentError
             if item["status"] != "paid":
                 return False
             kind = item.get("currency_type")
@@ -82,8 +88,7 @@ class Pay:
                 logging.warning("Unknown invoice currency type")
                 raise PaymentError
             if (
-                str(item["invoice_id"]) != invoice
-                or item["payload"] != job
+                item["payload"] != job
                 or Decimal(str(item["amount"])) != Decimal(amount)
                 or currency != "USD"
             ):
