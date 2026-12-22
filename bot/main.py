@@ -82,6 +82,11 @@ class App:
     async def message(self, msg: Message, state: FSMContext) -> None:
         u = msg.chat.id
         if not await self.allowed(u):
+            for failed in await self.db.run(
+                "SELECT job_id FROM jobs WHERE user_id=? AND paid_at IS NOT NULL AND status='failed'",
+                u,
+            ):
+                await self.notify(u, t.RETRY, kb.retry(failed["job_id"]))
             return
         text = (msg.text or "").strip()
         cmd, _, arg = text.partition(" ")
@@ -229,7 +234,7 @@ class App:
 
     async def click(self, q: CallbackQuery, state: FSMContext) -> None:
         u = q.from_user.id
-        if not await self.allowed(u):
+        if not await self.allowed(u) and not (q.data or "").startswith("retry:"):
             return
         await q.answer()
         action, _, value = (q.data or "").partition(":")
@@ -477,7 +482,7 @@ class App:
                 status = "sending"
             else:
                 data = await storage.read(out)
-            if not await self.allowed(u):
+            if not row["paid_at"] and not await self.allowed(u):
                 await self.db.transition(j, status, "failed")
                 return
             await self.bot.send_document(
@@ -485,7 +490,9 @@ class App:
             )
         except Exception as e:
             logging.warning("Delivery %s", type(e).__name__)
-            if await self.db.transition(j, status, "failed") and await self.allowed(u):
+            if await self.db.transition(j, status, "failed") and (
+                row["paid_at"] or await self.allowed(u)
+            ):
                 await self.notify(u, t.RETRY, kb.retry(j))
             return
         await self.db.transition(j, status, "done")

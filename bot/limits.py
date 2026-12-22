@@ -22,5 +22,5 @@ class Limits:
     async def pop(self) -> aiosqlite.Row | None:
         return await self.db.one(
             """UPDATE jobs SET status=CASE status WHEN 'ready' THEN 'sending' ELSE 'editing' END
-        WHERE job_id=(SELECT job_id FROM jobs JOIN users USING(user_id) WHERE status IN ('queued','ready') AND banned=0 ORDER BY queued,jobs.rowid LIMIT 1) RETURNING *"""
+        WHERE job_id=(SELECT job_id FROM jobs JOIN users USING(user_id) WHERE status IN ('queued','ready') AND (banned=0 OR paid_at IS NOT NULL) ORDER BY queued,jobs.rowid LIMIT 1) RETURNING *"""
         )
