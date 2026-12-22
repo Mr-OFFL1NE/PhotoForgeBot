@@ -403,17 +403,17 @@ class App:
 
     async def delete(self, u: int, mid: int, delay: int) -> None:
         await asyncio.sleep(max(0, delay))
-        for wait in (1, 5, 30, 120):
+        wait = 1
+        while True:
             try:
                 await self.bot.delete_message(u, mid)
             except (TelegramBadRequest, TelegramForbiddenError):
                 break
             except TelegramAPIError:
                 await asyncio.sleep(wait)
+                wait = min(wait * 5, 120)
                 continue
             break
-        else:
-            return
         await self.db.run("DELETE FROM deletions WHERE uid=? AND mid=?", u, mid)
 
     async def invoice(self, u: int, j: str) -> None:
