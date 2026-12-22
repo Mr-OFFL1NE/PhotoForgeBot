@@ -612,6 +612,7 @@ class App:
                 if time.monotonic() - last >= 60:
                     await storage.sweep(self.c.storage_dir, self.c.file_ttl)
                     await self.purge()
+                    await self.db.prune_history()
                     last = time.monotonic()
             except Exception as e:
                 logging.warning("Maintenance %s", type(e).__name__)

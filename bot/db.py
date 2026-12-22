@@ -133,3 +133,9 @@ class DB:
                 invoice,
             )
         )
+
+    async def prune_history(self) -> None:
+        await self.run(
+            "DELETE FROM daily_counter WHERE date<date('now','localtime','-30 days')"
+        )
+        await self.run("DELETE FROM deletions WHERE due<unixepoch('now','-30 days')")
