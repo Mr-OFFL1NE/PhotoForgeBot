@@ -73,11 +73,19 @@ class Pay:
             item = result["items"][0] if "items" in result else result
             if item["status"] != "paid":
                 return False
+            kind = item.get("currency_type")
+            if kind == "fiat":
+                currency = item.get("fiat")
+            elif kind == "crypto":
+                currency = item.get("currency")
+            else:
+                logging.warning("Unknown invoice currency type")
+                raise PaymentError
             if (
                 str(item["invoice_id"]) != invoice
                 or item["payload"] != job
                 or Decimal(str(item["amount"])) != Decimal(amount)
-                or item.get("fiat", item.get("currency")) != "USD"
+                or currency != "USD"
             ):
                 raise PaymentError
             return True
