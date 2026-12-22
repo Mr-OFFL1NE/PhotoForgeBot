@@ -136,6 +136,7 @@ class App:
                             f"{key}={result.get(key, '-')} " for key in fields
                         )
                         await msg.answer(summary.replace(token, "[redacted]"))
+                    await msg.answer("بدنه‌ی خام")
                     for pos in range(0, len(raw), 3500):
                         await msg.answer(raw[pos : pos + 3500])
                 return
