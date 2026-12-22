@@ -597,6 +597,7 @@ class App:
         await self.notify(u, t.MENU, kb.menu(await self.limits.available(u)))
 
     async def purge(self) -> None:
+        candidates = []
         for row in await self.db.run(
             "SELECT job_id,status,file_path FROM jobs WHERE status IN ('done','rejected','expired','failed') AND (paid_at IS NULL OR status IN ('done','failed')) AND created_at<datetime('now','localtime',?)",
             f"-{self.c.file_ttl} seconds",
@@ -606,7 +607,11 @@ class App:
                 lambda: path.exists() or path.with_suffix(".out").exists()
             ):
                 continue
-            async with self.db.transaction() as conn:
+            candidates.append(row)
+        if not candidates:
+            return
+        async with self.db.transaction() as conn:
+            for row in candidates:
                 deleted = await conn.execute_fetchall(
                     "DELETE FROM jobs WHERE job_id=? AND status=? AND (paid_at IS NULL OR status IN ('done','failed')) RETURNING job_id",
                     (row["job_id"], row["status"]),
