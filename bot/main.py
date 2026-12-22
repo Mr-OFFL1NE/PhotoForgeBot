@@ -402,12 +402,15 @@ class App:
     async def delete(self, u: int, mid: int, delay: int) -> None:
         await asyncio.sleep(max(0, delay))
         wait = 1
-        while True:
+        for attempt in range(6):
             try:
                 await self.bot.delete_message(u, mid)
             except (TelegramBadRequest, TelegramForbiddenError):
                 break
             except TelegramAPIError:
+                if attempt == 5:
+                    logging.warning("Telegram deletion failed after six attempts")
+                    break
                 await asyncio.sleep(wait)
                 wait = min(wait * 5, 120)
                 continue
