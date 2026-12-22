@@ -1,3 +1,4 @@
+from contextvars import ContextVar
 import sqlite3
 import asyncio
 from contextlib import asynccontextmanager
@@ -37,6 +38,7 @@ AND COALESCE((SELECT previews FROM daily_counter WHERE date=date('now','localtim
 class DB:
     async def open(self, path: Path, admin_id: int) -> None:
         self.lock = asyncio.Lock()
+        self.inside = ContextVar("db_transaction", default=False)
         self.conn = await sql.connect(path, isolation_level=None)
         self.conn.row_factory = sql.Row
         await self.run("DROP TRIGGER IF EXISTS previewed")
@@ -67,13 +69,20 @@ class DB:
         await self.run("UPDATE jobs SET status='cancelled' WHERE status='creating'")
 
     async def run(self, q: str, *args: object) -> list[sql.Row]:
+        if self.inside.get():
+            raise RuntimeError("Inside a transaction use the yielded connection directly")
         async with self.lock:
             return await self.conn.execute_fetchall(q, args)
 
     @asynccontextmanager
     async def transaction(self) -> AsyncIterator[sql.Connection]:
+        if self.inside.get():
+            raise RuntimeError("Inside a transaction use the yielded connection directly")
         async with self.lock:
+            if self.conn.in_transaction:
+                raise RuntimeError("SQLite transaction already active")
             await self.conn.execute("BEGIN IMMEDIATE")
+            token = self.inside.set(True)
             try:
                 yield self.conn
                 await self.conn.execute("COMMIT")
@@ -83,6 +92,8 @@ class DB:
                 except sqlite3.OperationalError:
                     pass
                 raise
+            finally:
+                self.inside.reset(token)
 
     async def one(self, q: str, *args: object) -> sql.Row | None:
         return next(iter(await self.run(q, *args)), None)
