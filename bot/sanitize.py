@@ -1,3 +1,4 @@
+from contextlib import closing
 import ctypes
 import logging
 import asyncio, multiprocessing, resource
@@ -36,6 +37,14 @@ def webp_pixels(raw: bytes, size: tuple[int, int]) -> Image.Image:
     return Image.frombuffer("RGBX", size, buffer, "raw", "RGBX", 0, 1)
 
 
+def rgb_pixels(src: Image.Image, fmt: str) -> Image.Image:
+    if fmt == "JPEG":
+        src.draft("RGB", (1600, 1600))
+    else:
+        src.thumbnail((1600, 1600), Image.Resampling.BOX, reducing_gap=None)
+    return src.convert("RGB")
+
+
 def sanitize(raw: bytes) -> bytes:
     if len(raw) > LIMIT:
         raise BadImage
@@ -49,7 +58,7 @@ def sanitize(raw: bytes) -> bytes:
     else:
         raise BadImage
     try:
-        with Image.open(io.BytesIO(raw), formats=[fmt]) as src:
+        with closing(Image.open(io.BytesIO(raw), formats=[fmt])) as src:
             small, large = sorted(src.size)
             if (
                 small < 512
@@ -64,27 +73,24 @@ def sanitize(raw: bytes) -> bytes:
                 and bytes.fromhex("0000000049454e44ae426082") not in raw[-32:]
             ):
                 raise BadImage
-            if fmt == "WEBP" and large > 1600:
-                size = src.size
-                src.close()
-                src._decoder = None  # Release the animation canvases before allocating.
-                try:
-                    src = webp_pixels(raw, size)
-                except (AttributeError, OSError):
-                    logging.debug("Native WebP decoder unavailable, using Pillow")
-                    src = Image.open(io.BytesIO(raw), formats=["WEBP"])
-            if fmt == "JPEG":
-                src.draft("RGB", (1600, 1600))
-            else:
-                src.thumbnail((1600, 1600), Image.Resampling.BOX, reducing_gap=None)
-            with src.convert("RGB") as pixels:
-                src.close()
-                clean = Image.new("RGB", pixels.size)
-                clean.paste(pixels)
-        size = clean.size
-        out = io.BytesIO()
-        clean.save(out, "JPEG", exif=b"", icc_profile=None, quality=92)
-        clean.close()
+            native = fmt == "WEBP" and large > 1600
+            size = src.size
+            if not native:
+                pixels = rgb_pixels(src, fmt)
+        if native:
+            del src
+            try:
+                new_src = webp_pixels(raw, size)
+            except (AttributeError, OSError):
+                logging.debug("Native WebP decoder unavailable, using Pillow")
+                new_src = Image.open(io.BytesIO(raw), formats=["WEBP"])
+            with closing(new_src):
+                pixels = rgb_pixels(new_src, fmt)
+        with closing(pixels), closing(Image.new("RGB", pixels.size)) as clean:
+            clean.paste(pixels)
+            size = clean.size
+            out = io.BytesIO()
+            clean.save(out, "JPEG", exif=b"", icc_profile=None, quality=92)
         with Image.open(out, formats=["JPEG"]) as check:
             check.load()
             if check.size != size:
