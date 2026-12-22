@@ -427,25 +427,30 @@ class App:
         if not files:
             await self.notify(u, "فعلاً نمونه نداریم")
             return
-        if len(files) == 1:
-            messages = [
-                await self.bot.send_document(
+        try:
+            if len(files) == 1:
+                messages = [
+                    await self.bot.send_document(
+                        u,
+                        BufferedInputFile(files[0], filename="sample.jpg"),
+                        protect_content=True,
+                    )
+                ]
+            else:
+                messages = await self.bot.send_media_group(
                     u,
-                    BufferedInputFile(files[0], filename="sample.jpg"),
+                    [
+                        InputMediaDocument(
+                            media=BufferedInputFile(p, filename="sample.jpg")
+                        )
+                        for p in files
+                    ],
                     protect_content=True,
                 )
-            ]
-        else:
-            messages = await self.bot.send_media_group(
-                u,
-                [
-                    InputMediaDocument(
-                        media=BufferedInputFile(p, filename="sample.jpg")
-                    )
-                    for p in files
-                ],
-                protect_content=True,
-            )
+        except TelegramAPIError as exc:
+            logging.warning("Sample delivery failed: %s", type(exc).__name__)
+            await self.notify(u, t.ERROR)
+            return
         self.cool[u] = time.monotonic() + 30
         for msg in messages:
             await self.expire(msg)
