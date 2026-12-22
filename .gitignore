@@ -1,0 +1,11 @@
+.env
+data/
+storage/
+*.sqlite
+*.sqlite-wal
+*.sqlite-shm
+__pycache__/
+*.pyc
+.venv/
+samples/*
+!samples/.gitkeep
