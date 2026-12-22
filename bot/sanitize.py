@@ -66,12 +66,21 @@ def _worker(raw: bytes, writer: Connection) -> None:
             return
 
 
-_gate = asyncio.Semaphore(1)
+_gate: asyncio.Semaphore | None = None
+
+
+def configure(n: int) -> None:
+    global _gate
+    if n < 1:
+        raise ValueError("Invalid concurrency")
+    _gate = asyncio.Semaphore(n)
 
 
 async def run(raw: bytes) -> bytes:
     if len(raw) > LIMIT:
         raise BadImage
+    if _gate is None:
+        configure(1)
     async with _gate:
         ctx = multiprocessing.get_context("spawn")
         reader, writer = ctx.Pipe(False)

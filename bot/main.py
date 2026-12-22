@@ -587,6 +587,7 @@ async def main() -> None:
     logging.basicConfig(level=logging.WARNING, format="%(levelname)s %(message)s")
     logging.getLogger("aiogram").setLevel(logging.CRITICAL)
     c = Settings()
+    sanitize.configure(c.api_concurrency)
     os.environ["TZ"] = c.tz
     time.tzset()
     async with Bot(c.bot_token.get_secret_value()) as bot, httpx.AsyncClient(
