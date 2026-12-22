@@ -78,8 +78,18 @@ async def run(raw: bytes) -> bytes:
         proc = ctx.Process(target=_worker, args=(raw, writer))
 
         async def receive() -> bytes:
-            await asyncio.to_thread(proc.start)
-            writer.close()
+            start = asyncio.create_task(asyncio.to_thread(proc.start))
+            try:
+                try:
+                    await asyncio.shield(start)
+                except asyncio.CancelledError:
+                    await start
+                    raise
+            except Exception as exc:
+                reader.close()
+                raise BadImage from exc
+            finally:
+                writer.close()
             return await asyncio.to_thread(reader.recv_bytes, 64 << 20)
 
         try:
@@ -87,9 +97,12 @@ async def run(raw: bytes) -> bytes:
         except (OSError, EOFError, TimeoutError) as exc:
             raise BadImage from exc
         finally:
-            writer.close()
-            if proc.pid:
-                if proc.is_alive():
-                    proc.kill()
-                await asyncio.to_thread(proc.join, 1)
-            reader.close()
+            try:
+                if proc.pid:
+                    if proc.is_alive():
+                        proc.kill()
+                    await asyncio.to_thread(proc.join, 1)
+            finally:
+                if not reader.closed:
+                    reader.close()
+                proc.close()
