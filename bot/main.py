@@ -369,8 +369,6 @@ class App:
             data = await asyncio.to_thread(
                 preview.render, raw, self.c.blur_radius, self.c.watermark
             )
-        except sanitize.BadImage:
-            raise
         except Exception as exc:
             logging.warning("Preview render failed: %s", type(exc).__name__)
             await msg.answer(t.ERROR)
