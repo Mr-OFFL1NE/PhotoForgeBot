@@ -171,7 +171,7 @@ class App:
                 else:
                     await msg.answer("کارت معتبر نیست یا بسته شده.")
                 return
-        if not await self.allowed(u):
+        if u != self.c.admin_id and not await self.allowed(u):
             failed = await self.db.one(
                 "SELECT job_id FROM jobs WHERE user_id=? AND paid_at IS NOT NULL AND status='failed' ORDER BY rowid DESC LIMIT 1",
                 u,
