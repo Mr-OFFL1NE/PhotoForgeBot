@@ -1,3 +1,4 @@
+import re
 import os
 import hashlib
 import asyncio, json, logging, random, time, uuid
@@ -120,8 +121,9 @@ class App:
                     raw = capture[0].replace(
                         self.c.cryptopay_token.get_secret_value(), "[redacted]"
                     )
-                    for pos in range(0, len(raw), 2000):
-                        await msg.answer(raw[pos : pos + 2000])
+                    raw = re.sub(r"[A-Za-z0-9:_-]{20,}", "[redacted]", raw)
+                    for pos in range(0, len(raw), 3500):
+                        await msg.answer(raw[pos : pos + 3500])
                 return
             if cmd == "/stats":
                 await msg.answer(await admin.stats(self.db))
