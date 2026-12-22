@@ -109,7 +109,6 @@ async def run(raw: bytes) -> bytes:
                 start_failed = True
                 reader.close()
                 close_writer()
-                proc.close()
                 raise BadImage from exc
             finally:
                 close_writer()
@@ -122,6 +121,7 @@ async def run(raw: bytes) -> bytes:
         finally:
             def cleanup() -> None:
                 if start_failed:
+                    proc.close()
                     return
                 try:
                     if proc.pid:
