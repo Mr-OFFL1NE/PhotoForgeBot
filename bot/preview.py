@@ -24,8 +24,7 @@ def render(data: bytes, radius: float, mark: str) -> bytes:
         ):
             raise OSError("Missing Persian glyph")
     except (OSError, TypeError, AttributeError):
-        if any("\u0600" <= char <= "\u06ff" for char in mark):
-            logging.warning("Persian watermark may render incorrectly")
+        logging.warning("Watermark font or Persian glyph unavailable, using default")
         font = ImageFont.load_default(size=size)
     if any("\u0600" <= char <= "\u06ff" for char in mark):
         mark = get_display(arabic_reshaper.reshape(mark))
