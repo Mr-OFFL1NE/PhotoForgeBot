@@ -23,7 +23,7 @@ async def stats(db: DB) -> str:
     row = await db.one("""SELECT (SELECT count(*) FROM users) u,count(*) n,
     coalesce(sum(CASE WHEN paid_at IS NOT NULL THEN round(amount*100) ELSE 0 END),0) cents,
     (SELECT credits FROM settings) c FROM jobs""")
-    return f"کاربر {row['u']} | سفارش {row['n']} | درآمد {row['cents']/100:.2f} USD | درخواست ادیت {row['c']}\nهزینه‌ی تقریبی: {row['c']} × ۰.۰۴ دلار"
+    return f"کاربر {row['u']} | سفارش {row['n']} | درآمد {row['cents']/100:.2f} USD | درخواست ادیت {row['c']}\nهزینه‌ی تقریبی: {row['c'] * 0.04:.2f} دلار"
 
 
 async def broadcast(msg: Message, db: DB, text: str) -> None:
