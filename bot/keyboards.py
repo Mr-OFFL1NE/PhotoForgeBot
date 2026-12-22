@@ -7,8 +7,6 @@ def keyboard(*pairs: tuple[str, str]) -> Board:
 
 def menu(free: bool, buy: bool = True) -> Board:
     items = [("نمونه کارها", "samples"), ("خرید", "buy")]
-    if not buy:
-        items.pop()
     if free:
         items.insert(0, ("پیش‌نمایش رایگان", "free"))
     return keyboard(*items)

@@ -291,6 +291,9 @@ class App:
         if action == "samples":
             await self.album(u)
         elif action == "buy":
+            if not self.prompts:
+                await self.notify(u, "فروش هنوز فعال نیست")
+                return
             await state.clear()
             await self.notify(u, t.MENU, kb.presets(self.prompts))
         elif action in ("free", "pick", "default"):
