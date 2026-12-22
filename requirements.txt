@@ -1,0 +1,5 @@
+aiogram==3.34.0
+httpx==0.28.1
+Pillow==12.2.0
+aiosqlite==0.22.1
+pydantic-settings==2.15.0

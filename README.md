@@ -23,7 +23,7 @@ docker compose logs -f bot
 ```sh
 python3.11 -m venv .venv
 . .venv/bin/activate
-python -m pip install aiogram==3.34.0 httpx==0.28.1 Pillow==12.2.0 aiosqlite==0.22.1 pydantic-settings==2.15.0
+python -m pip install -r requirements.txt
 python -m bot.main
 ```
 
