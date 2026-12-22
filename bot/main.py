@@ -626,8 +626,8 @@ class App:
         except (OSError, json.JSONDecodeError, UnicodeDecodeError):
             logging.error("Cannot load config/prompts.json")
             self.prompts = {}
-        await self.db.open(self.c.db_path, self.c.admin_id)
         try:
+            await self.db.open(self.c.db_path, self.c.admin_id)
             for row in await self.db.run(
                 "SELECT *,due-unixepoch() delay FROM deletions"
             ):
@@ -647,7 +647,8 @@ class App:
             for task in tasks:
                 task.cancel()
             await asyncio.gather(*tasks, return_exceptions=True)
-            await self.db.conn.close()
+            if getattr(self.db, "conn", None) is not None:
+                await self.db.conn.close()
 
 
 async def main() -> None:
