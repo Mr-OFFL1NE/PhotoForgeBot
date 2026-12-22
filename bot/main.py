@@ -279,7 +279,11 @@ class App:
 
     async def click(self, q: CallbackQuery, state: FSMContext) -> None:
         u = q.from_user.id
-        if not await self.allowed(u) and not (q.data or "").startswith("retry:"):
+        if (
+            u != self.c.admin_id
+            and not await self.allowed(u)
+            and not (q.data or "").startswith("retry:")
+        ):
             return
         await q.answer()
         action, _, value = (q.data or "").partition(":")
