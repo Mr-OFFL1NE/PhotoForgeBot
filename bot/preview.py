@@ -18,7 +18,7 @@ def render(data: bytes, radius: float, mark: str) -> bytes:
         mask = font.getmask("م")
         if not mask.getbbox() or bytes(mask) == bytes(font.getmask(chr(0x10FFFF))):
             font = ImageFont.load_default(size=size)
-    except OSError:
+    except (OSError, TypeError, AttributeError):
         font = ImageFont.load_default(size=size)
     draw = ImageDraw.Draw(img, "RGBA")
     draw.text(
