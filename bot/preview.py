@@ -1,5 +1,11 @@
+import logging
+from pathlib import Path
 import io
 from PIL import Image, ImageFilter, ImageDraw, ImageFont
+
+FONT = Path(__file__).resolve().parent.parent / "assets" / "font.ttf"
+if not FONT.is_file():
+    logging.warning("Watermark font unavailable")
 
 
 def render(data: bytes, radius: float, mark: str) -> bytes:
@@ -8,7 +14,10 @@ def render(data: bytes, radius: float, mark: str) -> bytes:
         img = im.convert("RGB").filter(ImageFilter.GaussianBlur(radius))
     size = max(14, img.width // 24)
     try:
-        font = ImageFont.truetype("assets/font.ttf", size)
+        font = ImageFont.truetype(str(FONT), size)
+        mask = font.getmask("م")
+        if not mask.getbbox() or bytes(mask) == bytes(font.getmask(chr(0x10FFFF))):
+            font = ImageFont.load_default(size=size)
     except OSError:
         font = ImageFont.load_default(size=size)
     draw = ImageDraw.Draw(img, "RGBA")
