@@ -87,7 +87,10 @@ async def run(raw: bytes) -> bytes:
         reader, writer = ctx.Pipe(False)
         proc = ctx.Process(target=_worker, args=(raw, writer))
 
+        start_failed = False
+
         async def receive() -> bytes:
+            nonlocal start_failed
             start = asyncio.create_task(asyncio.to_thread(proc.start))
             try:
                 try:
@@ -96,10 +99,14 @@ async def run(raw: bytes) -> bytes:
                     await start
                     raise
             except Exception as exc:
+                start_failed = True
                 reader.close()
+                writer.close()
+                proc.close()
                 raise BadImage from exc
             finally:
-                writer.close()
+                if not start_failed:
+                    writer.close()
             return await asyncio.to_thread(reader.recv_bytes, 64 << 20)
 
         try:
@@ -108,6 +115,8 @@ async def run(raw: bytes) -> bytes:
             raise BadImage from exc
         finally:
             def cleanup() -> None:
+                if start_failed:
+                    return
                 try:
                     if proc.pid:
                         if proc.is_alive():
