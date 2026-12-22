@@ -10,24 +10,39 @@ if not FONT.is_file():
     logging.warning("Watermark font unavailable")
 
 
+def supports(font: ImageFont.FreeTypeFont, text: str) -> bool:
+    missing = font.getmask("\ue000")
+    for char in set(text):
+        if char.isspace() or char in "\u200c\u200d":
+            continue
+        mask = font.getmask(char)
+        if not mask.getbbox() or (
+            mask.size == missing.size and bytes(mask) == bytes(missing)
+        ):
+            return False
+    return True
+
+
 def render(data: bytes, radius: float, mark: str) -> bytes:
     with Image.open(io.BytesIO(data)) as im:
         im.thumbnail((900, im.height), Image.Resampling.LANCZOS)
         img = im.convert("RGB").filter(ImageFilter.GaussianBlur(radius))
     size = max(14, img.width // 24)
-    try:
-        font = ImageFont.truetype(str(FONT), size, layout_engine=ImageFont.Layout.BASIC)
-        mask = font.getmask("م")
-        missing = font.getmask("\ue000")
-        if not (font.getlength("م") > 0 and mask.getbbox()) or (
-            mask.size == missing.size and bytes(mask) == bytes(missing)
-        ):
-            raise OSError("Missing Persian glyph")
-    except (OSError, TypeError, AttributeError):
-        logging.warning("Watermark font or Persian glyph unavailable, using default")
-        font = ImageFont.load_default(size=size)
+    original = mark
     if any("\u0600" <= char <= "\u06ff" for char in mark):
         mark = get_display(arabic_reshaper.reshape(mark))
+    try:
+        font = ImageFont.truetype(str(FONT), size, layout_engine=ImageFont.Layout.BASIC)
+        if not supports(font, mark):
+            logging.warning("Missing shaped watermark glyphs")
+            font = ImageFont.truetype(str(FONT), size)
+            mark = original
+            if not supports(font, mark):
+                raise OSError("Missing base glyphs")
+    except (OSError, TypeError, AttributeError):
+        logging.warning("Watermark font unavailable, using default")
+        font = ImageFont.load_default(size=size)
+        mark = original if supports(font, original) else "PhotoForge"
     draw = ImageDraw.Draw(img, "RGBA")
     draw.text(
         (img.width - 16, img.height - 16),
