@@ -40,24 +40,23 @@ class DB:
         self.conn.row_factory = sql.Row
         await self.run("DROP TRIGGER IF EXISTS previewed")
         await self.conn.executescript(SCHEMA)
-        if not await self.one(
-            "SELECT 1 FROM pragma_table_info('deletions') WHERE name='job_id'"
-        ):
-            await self.run("ALTER TABLE deletions ADD COLUMN job_id TEXT")
-        if not await self.one(
-            "SELECT 1 FROM pragma_table_info('admin_cards') WHERE name='chat_id'"
-        ):
-            await self.run("BEGIN IMMEDIATE")
-            await self.run("ALTER TABLE admin_cards RENAME TO old_cards")
-            await self.run(
-                "CREATE TABLE admin_cards(chat_id INTEGER,message_id INTEGER,job_id TEXT,PRIMARY KEY(chat_id,message_id))"
-            )
-            await self.run(
-                "INSERT INTO admin_cards SELECT ?,message_id,job_id FROM old_cards",
-                admin_id,
-            )
-            await self.run("DROP TABLE old_cards")
-            await self.conn.commit()
+        async with self.transaction() as conn:
+            if not await conn.execute_fetchall(
+                "SELECT 1 FROM pragma_table_info('deletions') WHERE name='job_id'"
+            ):
+                await conn.execute("ALTER TABLE deletions ADD COLUMN job_id TEXT")
+            if not await conn.execute_fetchall(
+                "SELECT 1 FROM pragma_table_info('admin_cards') WHERE name='chat_id'"
+            ):
+                await conn.execute("ALTER TABLE admin_cards RENAME TO old_cards")
+                await conn.execute(
+                    "CREATE TABLE admin_cards(chat_id INTEGER,message_id INTEGER,job_id TEXT,PRIMARY KEY(chat_id,message_id))"
+                )
+                await conn.execute(
+                    "INSERT INTO admin_cards SELECT ?,message_id,job_id FROM old_cards",
+                    (admin_id,),
+                )
+                await conn.execute("DROP TABLE old_cards")
         await self.run(
             "UPDATE jobs SET status='pending_admin' WHERE status='previewing'"
         )
