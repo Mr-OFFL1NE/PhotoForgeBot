@@ -44,14 +44,13 @@ async def edit(
                         "output_format": "jpeg",
                     },
                 )
-                if not i and (
+                if i < 2 and (
                     response.status_code in (422, 429) or response.is_server_error
                 ):
-                    continue
-                if i == 1 and response.status_code == 429:
-                    await asyncio.sleep(
-                        retry_delay(response.headers.get("Retry-After", "1"))
-                    )
+                    if response.status_code == 429:
+                        await asyncio.sleep(
+                            retry_delay(response.headers.get("Retry-After", "1"))
+                        )
                     continue
                 response.raise_for_status()
                 body = response.json()
