@@ -1,3 +1,4 @@
+import logging
 import asyncio, multiprocessing, resource
 from multiprocessing.connection import Connection
 import io
@@ -121,7 +122,10 @@ async def run(raw: bytes) -> bytes:
         finally:
             def cleanup() -> None:
                 if start_failed:
-                    proc.close()
+                    try:
+                        proc.close()
+                    except ValueError:
+                        logging.warning("Failed to close partially started sanitizer")
                     return
                 try:
                     if proc.pid:
