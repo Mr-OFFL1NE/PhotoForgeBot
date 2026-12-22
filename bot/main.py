@@ -481,7 +481,6 @@ class App:
         try:
             if status == "editing":
                 raw = await storage.read(path)
-                await self.db.run("UPDATE settings SET credits=credits+1")
                 data = await venice.edit(
                     self.client,
                     self.limits.gate,
@@ -489,6 +488,7 @@ class App:
                     raw,
                     row["prompt"],
                 )
+                await self.db.run("UPDATE settings SET credits=credits+1")
                 await storage.save(out, data)
                 if not await self.db.transition(j, status, "sending"):
                     return
