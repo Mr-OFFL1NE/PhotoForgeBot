@@ -10,11 +10,12 @@ class PaymentError(Exception):
 
 class Pay:
     def __init__(
-        self, client: httpx.AsyncClient, key: str, use_fiat: bool = False
+        self, client: httpx.AsyncClient, key: str, use_fiat: bool, accepted_assets: str
     ) -> None:
         self.client = client
         self.key = key
         self.use_fiat = use_fiat
+        self.assets = accepted_assets
 
     async def request(self, method: str, data: dict[str, Any]) -> dict[str, Any]:
         try:
@@ -38,7 +39,7 @@ class Pay:
                 currency_type="fiat",
                 **({"fiat": "USD"} if self.use_fiat else {"currency": "USD"}),
                 amount=amount,
-                accepted_assets="TON,USDT,TRX,LTC,BTC",
+                accepted_assets=self.assets,
                 description=texts.DESCRIPTION,
                 payload=job,
                 expires_in=1800,

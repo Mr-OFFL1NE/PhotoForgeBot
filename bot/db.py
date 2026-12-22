@@ -21,12 +21,12 @@ END;
 CREATE TRIGGER IF NOT EXISTS previewed AFTER UPDATE OF status ON jobs
 WHEN NEW.status='previewed' AND OLD.status='previewing'
 BEGIN
- UPDATE users SET previews_used=previews_used+1,free_preview_left=free_preview_left-1,last_preview_at=datetime('now') WHERE user_id=NEW.user_id;
- INSERT INTO daily_counter VALUES(date('now'),1) ON CONFLICT(date) DO UPDATE SET previews=previews+1;
+ UPDATE users SET previews_used=previews_used+1,free_preview_left=free_preview_left-1,last_preview_at=datetime('now','localtime') WHERE user_id=NEW.user_id;
+ INSERT INTO daily_counter VALUES(date('now','localtime'),1) ON CONFLICT(date) DO UPDATE SET previews=previews+1;
 END;
 """
 AVAILABLE = """free_preview_left>(SELECT count(*) FROM jobs WHERE user_id=users.user_id AND status IN ('pending_admin','previewing'))
-AND COALESCE((SELECT previews FROM daily_counter WHERE date=date('now')),0)
+AND COALESCE((SELECT previews FROM daily_counter WHERE date=date('now','localtime')),0)
 +(SELECT count(*) FROM jobs WHERE status IN ('pending_admin','previewing'))<?"""
 
 
@@ -34,6 +34,7 @@ class DB:
     async def open(self, path: Path, admin_id: int) -> None:
         self.conn = await sql.connect(path, isolation_level=None)
         self.conn.row_factory = sql.Row
+        await self.run("DROP TRIGGER IF EXISTS previewed")
         await self.conn.executescript(SCHEMA)
         if not await self.one(
             "SELECT 1 FROM pragma_table_info('admin_cards') WHERE name='chat_id'"
@@ -88,7 +89,7 @@ class DB:
         cap: int,
     ) -> bool:
         query = """INSERT INTO jobs(job_id,user_id,file_path,file_hash,preset,custom_prompt,prompt,amount,status,created_at,expires_at)
-        SELECT ?,user_id,?,?,?,?,?,?,?,datetime('now'),datetime('now',?) FROM users
+        SELECT ?,user_id,?,?,?,?,?,?,?,datetime('now','localtime'),datetime('now','localtime',?) FROM users
         WHERE user_id=? AND banned=0 AND (SELECT enabled FROM settings)
         AND (SELECT count(*) FROM jobs WHERE user_id=? AND status IN ('pending_admin','previewing','draft','creating','waiting','queued','editing','sending','ready'))<2"""
         args = [
@@ -122,7 +123,7 @@ class DB:
     async def confirm(self, j: str, invoice: str) -> bool:
         return bool(
             await self.one(
-                "UPDATE jobs SET status='queued',paid_at=datetime('now'),queued=? WHERE job_id=? AND invoice_id=? AND paid_at IS NULL AND status='waiting' RETURNING job_id",
+                "UPDATE jobs SET status='queued',paid_at=datetime('now','localtime'),queued=? WHERE job_id=? AND invoice_id=? AND paid_at IS NULL AND status='waiting' RETURNING job_id",
                 time.time(),
                 j,
                 invoice,

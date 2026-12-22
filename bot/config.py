@@ -23,3 +23,5 @@ class Settings(BaseSettings):
     storage_dir: Path = Path("storage")
     watermark: str = "PhotoForge"
     cryptopay_use_fiat: bool = False
+    accepted_assets: str = "TON,USDT,TRX,LTC,BTC"
+    tz: str = "UTC"

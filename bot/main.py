@@ -1,3 +1,4 @@
+import os
 import hashlib
 import asyncio, json, logging, random, time, uuid
 from pathlib import Path
@@ -39,7 +40,10 @@ class App:
         self.db = DB()
         self.limits = Limits(self.db, c.api_concurrency, c.daily_preview_cap)
         self.pay = Pay(
-            client, c.cryptopay_token.get_secret_value(), c.cryptopay_use_fiat
+            client,
+            c.cryptopay_token.get_secret_value(),
+            c.cryptopay_use_fiat,
+            c.accepted_assets,
         )
         self.cool: dict[int, float] = {}
         self.tasks: set[asyncio.Task[None]] = set()
@@ -110,7 +114,7 @@ class App:
                 return
             if msg.reply_to_message and (msg.photo or msg.document):
                 row = await self.db.one(
-                    "SELECT jobs.* FROM jobs JOIN admin_cards USING(job_id) WHERE chat_id=? AND message_id=? AND status='pending_admin' AND expires_at>datetime('now')",
+                    "SELECT jobs.* FROM jobs JOIN admin_cards USING(job_id) WHERE chat_id=? AND message_id=? AND status='pending_admin' AND expires_at>datetime('now','localtime')",
                     u,
                     msg.reply_to_message.message_id,
                 )
@@ -131,7 +135,7 @@ class App:
                 ),
             )
             for row in await self.db.run(
-                "SELECT * FROM jobs WHERE user_id=? AND (status='failed' OR (status IN ('waiting','draft') AND expires_at>datetime('now')))",
+                "SELECT * FROM jobs WHERE user_id=? AND (status='failed' OR (status IN ('waiting','draft') AND expires_at>datetime('now','localtime')))",
                 u,
             ):
                 if row["status"] == "failed":
@@ -340,7 +344,7 @@ class App:
             preview.render, raw, self.c.blur_radius, self.c.watermark
         )
         if not await self.db.one(
-            "UPDATE jobs SET status='previewing' WHERE job_id=? AND status='pending_admin' AND expires_at>datetime('now') RETURNING job_id",
+            "UPDATE jobs SET status='previewing' WHERE job_id=? AND status='pending_admin' AND expires_at>datetime('now','localtime') RETURNING job_id",
             j,
         ):
             return
@@ -414,7 +418,7 @@ class App:
 
     async def invoice(self, u: int, j: str) -> None:
         row = await self.db.one(
-            "UPDATE jobs SET status='creating' WHERE user_id=? AND job_id=? AND status='draft' AND expires_at>datetime('now') AND (SELECT enabled FROM settings) RETURNING amount",
+            "UPDATE jobs SET status='creating' WHERE user_id=? AND job_id=? AND status='draft' AND expires_at>datetime('now','localtime') AND (SELECT enabled FROM settings) RETURNING amount",
             u,
             j,
         )
@@ -428,7 +432,7 @@ class App:
             await self.notify(u, t.ERROR, kb.pay(j, row["amount"]))
             return
         await self.db.run(
-            "UPDATE jobs SET invoice_id=?,url=?,status='waiting',expires_at=datetime('now','+35 minutes') WHERE job_id=?",
+            "UPDATE jobs SET invoice_id=?,url=?,status='waiting',expires_at=datetime('now','localtime','+35 minutes') WHERE job_id=?",
             invoice,
             url,
             j,
@@ -451,7 +455,7 @@ class App:
                     except (TimeoutError, PaymentError):
                         logging.warning("Invoice check failed")
                     await self.db.run(
-                        "UPDATE jobs SET status='expired' WHERE job_id=? AND status='waiting' AND expires_at<=datetime('now')",
+                        "UPDATE jobs SET status='expired' WHERE job_id=? AND status='waiting' AND expires_at<=datetime('now','localtime')",
                         j,
                     )
             except Exception as e:
@@ -511,7 +515,7 @@ class App:
 
     async def purge(self) -> None:
         for row in await self.db.run(
-            "SELECT job_id,status,file_path FROM jobs WHERE status IN ('done','rejected','expired','failed') AND (paid_at IS NULL OR status='done') AND created_at<datetime('now',?)",
+            "SELECT job_id,status,file_path FROM jobs WHERE status IN ('done','rejected','expired','failed') AND (paid_at IS NULL OR status='done') AND created_at<datetime('now','localtime',?)",
             f"-{self.c.file_ttl} seconds",
         ):
             path = Path(row["file_path"])
@@ -530,10 +534,10 @@ class App:
         while True:
             try:
                 await self.db.run(
-                    "UPDATE jobs SET status='expired' WHERE status='draft' AND expires_at<=datetime('now')"
+                    "UPDATE jobs SET status='expired' WHERE status='draft' AND expires_at<=datetime('now','localtime')"
                 )
                 for row in await self.db.run(
-                    "SELECT * FROM jobs WHERE status='pending_admin' AND expires_at<=datetime('now')"
+                    "SELECT * FROM jobs WHERE status='pending_admin' AND expires_at<=datetime('now','localtime')"
                 ):
                     await self.reject(row["job_id"], row["user_id"])
                 if time.monotonic() - last >= 60:
@@ -586,6 +590,8 @@ async def main() -> None:
     logging.basicConfig(level=logging.WARNING, format="%(levelname)s %(message)s")
     logging.getLogger("aiogram").setLevel(logging.CRITICAL)
     c = Settings()
+    os.environ["TZ"] = c.tz
+    time.tzset()
     async with Bot(c.bot_token.get_secret_value()) as bot, httpx.AsyncClient(
         timeout=120, trust_env=False
     ) as client:
