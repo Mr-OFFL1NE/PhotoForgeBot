@@ -38,9 +38,9 @@ def webp_pixels(raw: bytes, size: tuple[int, int]) -> Image.Image:
 
 
 def rgb_pixels(src: Image.Image, fmt: str) -> Image.Image:
-    if fmt == "JPEG":
+    if fmt in ("JPEG", "PNG"):
         src.draft("RGB", (1600, 1600))
-    else:
+    if fmt != "JPEG":
         src.thumbnail((1600, 1600), Image.Resampling.BOX, reducing_gap=None)
     return src.convert("RGB")
 
