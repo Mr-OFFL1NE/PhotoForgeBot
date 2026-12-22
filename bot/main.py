@@ -583,14 +583,14 @@ class App:
             await asyncio.to_thread(folder.mkdir, parents=True, exist_ok=True)
         self.files = await storage.samples()
         try:
-            self.prompts = json.loads(await storage.read("prompts.json"))
+            self.prompts = json.loads(await storage.read("config/prompts.json"))
             if not isinstance(self.prompts, dict) or not all(
                 isinstance(v, dict) and "prompt" in v and "label" in v
                 for v in self.prompts.values()
             ):
                 self.prompts = {}
         except (OSError, json.JSONDecodeError, UnicodeDecodeError):
-            logging.error("Cannot load prompts.json")
+            logging.error("Cannot load config/prompts.json")
             self.prompts = {}
         await self.db.open(self.c.db_path, self.c.admin_id)
         try:

@@ -19,7 +19,7 @@ services:
       - db:/app/data
       - photos:/app/storage
       - ./samples:/app/samples:ro
-      - ./prompts.json:/app/prompts.json:ro
+      - ./config:/app/config:ro
 volumes:
   db: {}
   photos: {}

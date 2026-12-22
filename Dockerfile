@@ -3,7 +3,7 @@ WORKDIR /app
 COPY requirements.txt .
 RUN pip install -r requirements.txt && mkdir data storage && chown nobody data storage
 COPY bot/ bot/
-COPY prompts.json .
+COPY config/ config/
 COPY samples/ samples/
 COPY assets/ assets/
 USER nobody
