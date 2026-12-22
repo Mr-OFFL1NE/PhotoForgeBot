@@ -124,7 +124,10 @@ class App:
         if cmd in ("/start", "/menu", "/cancel"):
             await state.clear()
             await msg.answer(
-                t.MENU, reply_markup=kb.menu(await self.limits.available(u))
+                t.MENU,
+                reply_markup=kb.menu(
+                    await self.limits.available(u), bool(self.prompts)
+                ),
             )
             for row in await self.db.run(
                 "SELECT * FROM jobs WHERE user_id=? AND (status='failed' OR (status IN ('waiting','draft') AND expires_at>datetime('now')))",
@@ -161,7 +164,10 @@ class App:
             await self.submit(u, data, **info)
         else:
             await msg.answer(
-                t.MENU, reply_markup=kb.menu(await self.limits.available(u))
+                t.MENU,
+                reply_markup=kb.menu(
+                    await self.limits.available(u), bool(self.prompts)
+                ),
             )
 
     async def download(self, msg: Message) -> bytes:
@@ -182,8 +188,8 @@ class App:
         price = f"{self.c.price_usd:.2f}"
         prompt = (
             custom
-            or self.prompts[preset]["prompt"]
-            or self.prompts["preset_1"]["prompt"]
+            or self.prompts.get(preset, {}).get("prompt")
+            or self.prompts.get("preset_1", {}).get("prompt", "")
         )
         if not free:
             for previous in await self.db.run(
@@ -219,7 +225,7 @@ class App:
             self.limits.cap,
         ):
             await asyncio.to_thread(path.unlink, missing_ok=True)
-            await self.notify(u, t.BUSY, kb.menu(False))
+            await self.notify(u, t.BUSY, kb.menu(False, bool(self.prompts)))
             return
         if free:
             n = await self.limits.position(j)
@@ -273,16 +279,17 @@ class App:
         elif action in ("free", "pick", "default"):
             free = action == "free"
             preset = value if action == "pick" else "preset_1"
-            if preset not in self.prompts:
+            if not free and preset not in self.prompts:
                 return
             if free and not await self.limits.available(u):
-                await self.notify(u, t.REJECT, kb.menu(False))
+                await self.notify(u, t.REJECT, kb.menu(False, bool(self.prompts)))
                 return
             if (
                 not free
                 and preset != "custom"
                 and not (
-                    self.prompts[preset]["prompt"] or self.prompts["preset_1"]["prompt"]
+                    self.prompts.get(preset, {}).get("prompt")
+                    or self.prompts.get("preset_1", {}).get("prompt", "")
                 )
             ):
                 await self.notify(
@@ -323,7 +330,7 @@ class App:
 
     async def reject(self, j: str, u: int) -> None:
         if await self.db.transition(j, "pending_admin", "rejected"):
-            await self.notify(u, t.REJECT, kb.menu(False))
+            await self.notify(u, t.REJECT, kb.menu(False, bool(self.prompts)))
 
     async def deliver_preview(self, msg: Message, j: str, u: int) -> None:
         raw = await self.download(msg)
@@ -496,7 +503,9 @@ class App:
                 await self.notify(u, t.RETRY, kb.retry(j))
             return
         await self.db.transition(j, status, "done")
-        await self.notify(u, t.MENU, kb.menu(await self.limits.available(u)))
+        await self.notify(
+            u, t.MENU, kb.menu(await self.limits.available(u), bool(self.prompts))
+        )
 
     async def purge(self) -> None:
         for row in await self.db.run(
@@ -537,7 +546,16 @@ class App:
         for folder in (self.c.storage_dir, self.c.db_path.parent):
             await asyncio.to_thread(folder.mkdir, parents=True, exist_ok=True)
         self.files = await storage.samples()
-        self.prompts = json.loads(await storage.read("prompts.json"))
+        try:
+            self.prompts = json.loads(await storage.read("prompts.json"))
+            if not isinstance(self.prompts, dict) or not all(
+                isinstance(v, dict) and "prompt" in v and "label" in v
+                for v in self.prompts.values()
+            ):
+                self.prompts = {}
+        except (OSError, json.JSONDecodeError, UnicodeDecodeError):
+            logging.error("Cannot load prompts.json")
+            self.prompts = {}
         await self.db.open(self.c.db_path)
         try:
             for row in await self.db.run(
