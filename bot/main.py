@@ -498,6 +498,22 @@ class App:
         await self.db.transition(j, status, "done")
         await self.notify(u, t.MENU, kb.menu(await self.limits.available(u)))
 
+    async def purge(self) -> None:
+        for row in await self.db.run(
+            "SELECT job_id,status,file_path FROM jobs WHERE status IN ('done','rejected','expired','failed') AND (paid_at IS NULL OR status='done') AND created_at<datetime('now',?)",
+            f"-{self.c.file_ttl} seconds",
+        ):
+            path = Path(row["file_path"])
+            if row["status"] == "done" and await asyncio.to_thread(
+                lambda: path.exists() or path.with_suffix(".out").exists()
+            ):
+                continue
+            await self.db.run(
+                "DELETE FROM jobs WHERE job_id=? AND status=? AND (paid_at IS NULL OR status='done')",
+                row["job_id"],
+                row["status"],
+            )
+
     async def maintain(self) -> None:
         last = -float("inf")
         while True:
@@ -511,6 +527,7 @@ class App:
                     await self.reject(row["job_id"], row["user_id"])
                 if time.monotonic() - last >= 60:
                     await storage.sweep(self.c.storage_dir, self.c.file_ttl)
+                    await self.purge()
                     last = time.monotonic()
             except Exception as e:
                 logging.warning("Maintenance %s", type(e).__name__)
