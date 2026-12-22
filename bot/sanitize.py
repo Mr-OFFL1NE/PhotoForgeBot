@@ -35,8 +35,9 @@ def sanitize(raw: bytes) -> bytes:
                 or getattr(src, "is_animated", False)
             ):
                 raise BadImage
-            if fmt == "PNG" and not raw.endswith(
-                bytes.fromhex("0000000049454e44ae426082")
+            if (
+                fmt == "PNG"
+                and bytes.fromhex("0000000049454e44ae426082") not in raw[-32:]
             ):
                 raise BadImage
             src.draft("RGB", (1600, 1600))
