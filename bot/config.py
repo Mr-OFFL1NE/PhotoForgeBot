@@ -1,3 +1,4 @@
+from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 import re
 from pathlib import Path
 from decimal import Decimal
@@ -32,4 +33,13 @@ class Settings(BaseSettings):
     def validate_assets(cls, value: str) -> str:
         if not re.fullmatch(r"[A-Z]+(?:,[A-Z]+)*", value):
             raise ValueError("Expected comma-separated uppercase asset codes")
+        return value
+
+    @field_validator("tz")
+    @classmethod
+    def validate_timezone(cls, value: str) -> str:
+        try:
+            ZoneInfo(value)
+        except (ValueError, ZoneInfoNotFoundError) as exc:
+            raise ValueError("Unknown time zone") from exc
         return value
