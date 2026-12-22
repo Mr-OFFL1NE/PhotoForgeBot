@@ -568,7 +568,7 @@ class App:
 
     async def purge(self) -> None:
         for row in await self.db.run(
-            "SELECT job_id,status,file_path FROM jobs WHERE status IN ('done','rejected','expired','failed') AND (paid_at IS NULL OR status='done') AND created_at<datetime('now','localtime',?)",
+            "SELECT job_id,status,file_path FROM jobs WHERE status IN ('done','rejected','expired','failed') AND (paid_at IS NULL OR status IN ('done','failed')) AND created_at<datetime('now','localtime',?)",
             f"-{self.c.file_ttl} seconds",
         ):
             path = Path(row["file_path"])
@@ -577,7 +577,7 @@ class App:
             ):
                 continue
             if await self.db.one(
-                "DELETE FROM jobs WHERE job_id=? AND status=? AND (paid_at IS NULL OR status='done') RETURNING job_id",
+                "DELETE FROM jobs WHERE job_id=? AND status=? AND (paid_at IS NULL OR status IN ('done','failed')) RETURNING job_id",
                 row["job_id"],
                 row["status"],
             ):
