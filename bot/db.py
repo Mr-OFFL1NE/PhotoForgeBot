@@ -11,6 +11,7 @@ CREATE TABLE IF NOT EXISTS daily_counter(date TEXT PRIMARY KEY, previews INTEGER
 CREATE TABLE IF NOT EXISTS settings(id INTEGER PRIMARY KEY, enabled INTEGER, credits INTEGER);
 INSERT OR IGNORE INTO settings VALUES(1,1,0);
 CREATE TABLE IF NOT EXISTS deletions(uid INTEGER,mid INTEGER,due INTEGER,PRIMARY KEY(uid,mid));
+CREATE INDEX IF NOT EXISTS jobs_hash ON jobs(file_hash);
 CREATE INDEX IF NOT EXISTS pending ON jobs(status,user_id);
 CREATE TRIGGER IF NOT EXISTS delivered AFTER UPDATE OF status ON jobs
 WHEN NEW.status='done' AND OLD.status='sending'

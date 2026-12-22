@@ -1,3 +1,4 @@
+import hashlib
 import asyncio, json, logging, random, time, uuid
 from pathlib import Path
 from typing import Any, Coroutine
@@ -172,13 +173,33 @@ class App:
     ) -> None:
         j = uuid.uuid4().hex
         path = self.c.storage_dir / f"job-{j}.jpg"
-        digest = await storage.save(path, data)
+        digest = hashlib.sha256(data).hexdigest()
         price = f"{self.c.price_usd:.2f}"
         prompt = (
             custom
             or self.prompts[preset]["prompt"]
             or self.prompts["preset_1"]["prompt"]
         )
+        if not free:
+            for previous in await self.db.run(
+                "SELECT file_path FROM jobs WHERE file_hash=? AND user_id=? AND prompt=? AND status='done' ORDER BY rowid DESC",
+                digest,
+                u,
+                prompt,
+            ):
+                try:
+                    result = await storage.read(
+                        Path(previous["file_path"]).with_suffix(".out")
+                    )
+                except FileNotFoundError:
+                    continue
+                await self.bot.send_document(
+                    u,
+                    BufferedInputFile(result, filename="result.jpg"),
+                    protect_content=False,
+                )
+                return
+        await storage.save(path, data)
         if not await self.db.add(
             j,
             u,
@@ -468,7 +489,6 @@ class App:
                 await self.notify(u, t.RETRY, kb.retry(j))
             return
         await self.db.transition(j, status, "done")
-        await asyncio.to_thread(out.unlink, missing_ok=True)
         await self.notify(u, t.MENU, kb.menu(await self.limits.available(u)))
 
     async def maintain(self) -> None:
