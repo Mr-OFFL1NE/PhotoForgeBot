@@ -369,7 +369,6 @@ class App:
         if self.cool.get(u, 0) > time.monotonic():
             await self.notify(u, "۳۰ ثانیه صبر کن.")
             return
-        self.cool[u] = time.monotonic() + 30
         files = []
         for path in random.sample(self.files, min(4, len(self.files))):
             try:
@@ -380,6 +379,7 @@ class App:
         if not files:
             await self.notify(u, "فعلاً نمونه نداریم")
             return
+        self.cool[u] = time.monotonic() + 30
         if len(files) == 1:
             messages = [
                 await self.bot.send_document(
