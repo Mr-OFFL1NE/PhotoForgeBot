@@ -1,3 +1,5 @@
+import asyncio, multiprocessing, resource
+from multiprocessing.connection import Connection
 import io
 from PIL import Image, ImageFile
 
@@ -52,3 +54,42 @@ def sanitize(raw: bytes) -> bytes:
         return out.getvalue()
     except Exception as exc:
         raise BadImage from exc
+
+
+def _worker(raw: bytes, writer: Connection) -> None:
+    with writer:
+        resource.setrlimit(resource.RLIMIT_AS, (512 << 20, 512 << 20))
+        resource.setrlimit(resource.RLIMIT_CPU, (10, 10))
+        try:
+            writer.send_bytes(sanitize(raw))
+        except BadImage:
+            return
+
+
+_gate = asyncio.Semaphore(1)
+
+
+async def run(raw: bytes) -> bytes:
+    if len(raw) > LIMIT:
+        raise BadImage
+    async with _gate:
+        ctx = multiprocessing.get_context("spawn")
+        reader, writer = ctx.Pipe(False)
+        proc = ctx.Process(target=_worker, args=(raw, writer))
+
+        async def receive() -> bytes:
+            await asyncio.to_thread(proc.start)
+            writer.close()
+            return await asyncio.to_thread(reader.recv_bytes, 64 << 20)
+
+        try:
+            return await asyncio.wait_for(receive(), 15)
+        except (OSError, EOFError, TimeoutError) as exc:
+            raise BadImage from exc
+        finally:
+            writer.close()
+            if proc.pid:
+                if proc.is_alive():
+                    proc.kill()
+                await asyncio.to_thread(proc.join, 1)
+            reader.close()
