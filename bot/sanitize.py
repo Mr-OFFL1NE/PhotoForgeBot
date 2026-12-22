@@ -141,7 +141,10 @@ async def run(raw: bytes) -> bytes:
                             proc.close()
                         except ValueError:
                             proc.join(2)
-                            proc.close()
+                            try:
+                                proc.close()
+                            except ValueError:
+                                logging.warning("Sanitizer still alive after final join")
 
             task = asyncio.create_task(asyncio.to_thread(cleanup))
             try:
