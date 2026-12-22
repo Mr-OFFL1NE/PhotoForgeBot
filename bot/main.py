@@ -114,6 +114,13 @@ class App:
                     )
                 except PaymentError:
                     await msg.answer(t.ERROR)
+                else:
+                    notice = f"invoice_id={invoice}\nbot_invoice_url={url}"
+                    await msg.answer(
+                        notice.replace(
+                            self.c.cryptopay_token.get_secret_value(), "[redacted]"
+                        )
+                    )
                 if capture:
                     token = self.c.cryptopay_token.get_secret_value()
                     raw = capture[0].replace(token, "[redacted]")
