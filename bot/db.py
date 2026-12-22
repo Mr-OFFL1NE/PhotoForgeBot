@@ -39,6 +39,7 @@ AND COALESCE((SELECT previews FROM daily_counter WHERE date=date('now','localtim
 class DB:
     async def open(self, path: Path, admin_id: int) -> None:
         self.lock = asyncio.Lock()
+        self.admin_id = admin_id
         self.leak_warned = False
         self.inside = ContextVar("db_transaction", default=False)
         self.conn = await sql.connect(path, isolation_level=None)
@@ -112,9 +113,10 @@ class DB:
     async def available(self, u: int, cap: int) -> bool:
         return bool(
             await self.one(
-                "SELECT 1 FROM users WHERE user_id=? AND banned=0 AND (SELECT enabled FROM settings) AND "
+                "SELECT 1 FROM users WHERE user_id=? AND (banned=0 OR user_id=?) AND (SELECT enabled FROM settings) AND "
                 + AVAILABLE,
                 u,
+                self.admin_id,
                 cap,
             )
         )
@@ -135,7 +137,7 @@ class DB:
     ) -> bool:
         query = """INSERT INTO jobs(job_id,user_id,file_path,file_hash,preset,custom_prompt,prompt,amount,status,created_at,expires_at)
         SELECT ?,user_id,?,?,?,?,?,?,?,datetime('now','localtime'),datetime('now','localtime',?) FROM users
-        WHERE user_id=? AND banned=0 AND (SELECT enabled FROM settings)
+        WHERE user_id=? AND (banned=0 OR user_id=?) AND (SELECT enabled FROM settings)
         AND (SELECT count(*) FROM jobs WHERE user_id=? AND status IN ('pending_admin','previewing','draft','creating','waiting','queued','editing','sending','ready'))<2"""
         args = [
             j,
@@ -148,6 +150,7 @@ class DB:
             "pending_admin" if preview else "draft",
             f"+{timeout} seconds",
             u,
+            self.admin_id,
             u,
         ]
         if preview:

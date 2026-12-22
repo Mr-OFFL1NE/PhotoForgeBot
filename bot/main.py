@@ -96,6 +96,7 @@ class App:
 
     async def message(self, msg: Message, state: FSMContext) -> None:
         u = msg.chat.id
+        ok = await self.allowed(u)
         text = (msg.text or "").strip()
         cmd, _, arg = text.partition(" ")
         if u == self.c.admin_id:
@@ -167,7 +168,7 @@ class App:
                 else:
                     await msg.answer("کارت معتبر نیست یا بسته شده.")
                 return
-        if u != self.c.admin_id and not await self.allowed(u):
+        if not ok and u != self.c.admin_id:
             failed = await self.db.one(
                 "SELECT job_id FROM jobs WHERE user_id=? AND paid_at IS NOT NULL AND status='failed' ORDER BY rowid DESC LIMIT 1",
                 u,
@@ -279,9 +280,10 @@ class App:
 
     async def click(self, q: CallbackQuery, state: FSMContext) -> None:
         u = q.from_user.id
+        ok = await self.allowed(u)
         if (
             u != self.c.admin_id
-            and not await self.allowed(u)
+            and not ok
             and not (q.data or "").startswith("retry:")
         ):
             return
