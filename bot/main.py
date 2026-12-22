@@ -196,25 +196,6 @@ class App:
             or self.prompts.get(preset, {}).get("prompt")
             or self.prompts.get("preset_1", {}).get("prompt", "")
         )
-        if not free:
-            for previous in await self.db.run(
-                "SELECT file_path FROM jobs WHERE file_hash=? AND user_id=? AND prompt=? AND status='done' ORDER BY rowid DESC",
-                digest,
-                u,
-                prompt,
-            ):
-                try:
-                    result = await storage.read(
-                        Path(previous["file_path"]).with_suffix(".out")
-                    )
-                except FileNotFoundError:
-                    continue
-                await self.bot.send_document(
-                    u,
-                    BufferedInputFile(result, filename="result.jpg"),
-                    protect_content=False,
-                )
-                return
         await storage.save(path, data)
         if not await self.db.add(
             j,
@@ -480,15 +461,31 @@ class App:
         out = path.with_suffix(".out")
         try:
             if status == "editing":
-                raw = await storage.read(path)
-                data = await venice.edit(
-                    self.client,
-                    self.limits.gate,
-                    self.c.venice_api_key.get_secret_value(),
-                    raw,
+                previous = await self.db.one(
+                    "SELECT file_path FROM jobs WHERE file_hash=? AND user_id=? AND prompt=? AND status='done' AND job_id<>? ORDER BY rowid DESC LIMIT 1",
+                    row["file_hash"],
+                    u,
                     row["prompt"],
+                    j,
                 )
-                await self.db.run("UPDATE settings SET credits=credits+1")
+                data = None
+                if previous:
+                    try:
+                        data = await storage.read(
+                            Path(previous["file_path"]).with_suffix(".out")
+                        )
+                    except FileNotFoundError:
+                        pass
+                if data is None:
+                    raw = await storage.read(path)
+                    data = await venice.edit(
+                        self.client,
+                        self.limits.gate,
+                        self.c.venice_api_key.get_secret_value(),
+                        raw,
+                        row["prompt"],
+                    )
+                    await self.db.run("UPDATE settings SET credits=credits+1")
                 await storage.save(out, data)
                 if not await self.db.transition(j, status, "sending"):
                     return
