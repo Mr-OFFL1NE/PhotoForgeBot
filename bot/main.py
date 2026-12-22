@@ -631,8 +631,8 @@ class App:
                     await self.reject(row["job_id"], row["user_id"])
                 if time.monotonic() - last >= 60:
                     await storage.sweep(self.c.storage_dir, self.c.file_ttl)
-                    await self.purge()
                     await self.db.prune_history()
+                    await self.purge()
                     last = time.monotonic()
             except Exception as e:
                 logging.warning("Maintenance %s", type(e).__name__)
