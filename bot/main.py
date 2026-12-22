@@ -175,9 +175,7 @@ class App:
             await state.clear()
             await msg.answer(
                 t.MENU,
-                reply_markup=kb.menu(
-                    await self.limits.available(u), bool(self.prompts)
-                ),
+                reply_markup=kb.menu(await self.limits.available(u)),
             )
             for row in await self.db.run(
                 "SELECT * FROM jobs WHERE user_id=? AND (status='failed' OR (status IN ('waiting','draft') AND expires_at>datetime('now','localtime')))",
@@ -215,9 +213,7 @@ class App:
         else:
             await msg.answer(
                 t.MENU,
-                reply_markup=kb.menu(
-                    await self.limits.available(u), bool(self.prompts)
-                ),
+                reply_markup=kb.menu(await self.limits.available(u)),
             )
 
     async def download(self, msg: Message) -> bytes:
@@ -256,7 +252,7 @@ class App:
             self.limits.cap,
         ):
             await asyncio.to_thread(path.unlink, missing_ok=True)
-            await self.notify(u, t.BUSY, kb.menu(False, bool(self.prompts)))
+            await self.notify(u, t.BUSY, kb.menu(False))
             return
         if free:
             n = await self.limits.position(j)
@@ -317,7 +313,7 @@ class App:
             if not free and preset not in self.prompts:
                 return
             if free and not await self.limits.available(u):
-                await self.notify(u, t.REJECT, kb.menu(False, bool(self.prompts)))
+                await self.notify(u, t.REJECT, kb.menu(False))
                 return
             if (
                 not free
@@ -365,7 +361,7 @@ class App:
 
     async def reject(self, j: str, u: int) -> None:
         if await self.db.transition(j, "pending_admin", "rejected"):
-            await self.notify(u, t.REJECT, kb.menu(False, bool(self.prompts)))
+            await self.notify(u, t.REJECT, kb.menu(False))
 
     async def deliver_preview(self, msg: Message, j: str, u: int) -> None:
         raw = await self.download(msg)
@@ -598,9 +594,7 @@ class App:
                 await self.notify(u, t.RETRY, kb.retry(j))
             return
         await self.db.transition(j, status, "done")
-        await self.notify(
-            u, t.MENU, kb.menu(await self.limits.available(u), bool(self.prompts))
-        )
+        await self.notify(u, t.MENU, kb.menu(await self.limits.available(u)))
 
     async def purge(self) -> None:
         for row in await self.db.run(

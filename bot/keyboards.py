@@ -5,7 +5,7 @@ def keyboard(*pairs: tuple[str, str]) -> Board:
     return Board(inline_keyboard=[[Button(text=t, callback_data=k)] for t, k in pairs])
 
 
-def menu(free: bool, buy: bool = True) -> Board:
+def menu(free: bool) -> Board:
     items = [("نمونه کارها", "samples"), ("خرید", "buy")]
     if free:
         items.insert(0, ("پیش‌نمایش رایگان", "free"))
