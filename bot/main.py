@@ -483,30 +483,28 @@ class App:
                     "SELECT * FROM jobs WHERE status='waiting' ORDER BY expires_at"
                 ):
                     j = row["job_id"]
+                    paid = None
                     for attempt in range(2):
                         try:
                             async with asyncio.timeout(10):
                                 paid = await self.pay.paid(
                                     row["invoice_id"], j, row["amount"]
                                 )
+                            break
                         except (TimeoutError, PaymentError):
                             logging.warning("Invoice check failed")
-                            if not attempt and await self.db.one(
+                            if attempt == 0 and not await self.db.one(
                                 "SELECT 1 FROM jobs WHERE job_id=? AND expires_at<=datetime('now','localtime')",
                                 j,
                             ):
-                                continue
-                            if not attempt:
                                 break
-                        else:
-                            if paid:
-                                await self.db.confirm(j, row["invoice_id"])
-                                break
+                    if paid:
+                        await self.db.confirm(j, row["invoice_id"])
+                    elif paid is False or attempt == 1:
                         await self.db.run(
                             "UPDATE jobs SET status='expired' WHERE job_id=? AND status='waiting' AND expires_at<=datetime('now','localtime')",
                             j,
                         )
-                        break
             except Exception as e:
                 logging.error("Poll %s", type(e).__name__)
             await asyncio.sleep(max(0.1, 5 - time.monotonic() + start))
