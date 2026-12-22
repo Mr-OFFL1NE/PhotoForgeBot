@@ -49,7 +49,10 @@ def render(data: bytes, radius: float, mark: str) -> bytes:
     except (OSError, TypeError, AttributeError):
         logging.warning("Watermark font unavailable, using default")
         font = ImageFont.load_default(size=size)
-        mark = original if supports(font, original) else "PhotoForge"
+        try:
+            mark = original if supports(font, original) else "PhotoForge"
+        except (TypeError, AttributeError):
+            mark = "PhotoForge"
     draw = ImageDraw.Draw(img, "RGBA")
     draw.text(
         (img.width - 16, img.height - 16),
