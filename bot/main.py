@@ -487,6 +487,7 @@ class App:
         if not row:
             await self.notify(u, "این سفارش در دسترس نیست. /menu")
             return
+        issued_at = int(time.time())
         try:
             invoice, url = await self.pay.create(j, row["amount"])
         except PaymentError:
@@ -506,10 +507,11 @@ class App:
             logging.warning("Invoice persistence failed")
             try:
                 stored = await self.db.one(
-                    "INSERT OR REPLACE INTO invoice_recovery(job_id,invoice_id,url) SELECT ?,?,? WHERE NOT EXISTS (SELECT 1 FROM invoice_recovery WHERE invoice_id=? AND job_id<>?) RETURNING job_id",
+                    "INSERT OR REPLACE INTO invoice_recovery(job_id,invoice_id,url,created_at) SELECT ?,?,?,? WHERE NOT EXISTS (SELECT 1 FROM invoice_recovery WHERE invoice_id=? AND job_id<>?) RETURNING job_id",
                     j,
                     invoice,
                     url,
+                    issued_at,
                     invoice,
                     j,
                 )
