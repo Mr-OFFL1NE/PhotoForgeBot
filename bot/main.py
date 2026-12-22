@@ -47,6 +47,7 @@ class App:
         )
         self.cool: dict[int, float] = {}
         self.retry_at: dict[int, float] = {}
+        self.retry_entries = 0
         self.tasks: set[asyncio.Task[None]] = set()
         self.dp = Dispatcher(events_isolation=SimpleEventIsolation())
         self.dp.message.register(self.message, F.chat.type == "private")
@@ -94,6 +95,12 @@ class App:
             now = time.monotonic()
             if failed and now >= self.retry_at.get(u, 0):
                 self.retry_at[u] = now + 60
+                self.retry_entries += 1
+                if self.retry_entries >= 1000:
+                    self.retry_at = {
+                        uid: end for uid, end in self.retry_at.items() if end > now
+                    }
+                    self.retry_entries = 0
                 await self.notify(u, t.RETRY, kb.retry(failed["job_id"]))
             return
         text = (msg.text or "").strip()
