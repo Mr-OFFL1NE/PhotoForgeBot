@@ -14,7 +14,7 @@ def menu(free: bool) -> Board:
 
 def presets(data: dict[str, dict[str, str | None]]) -> Board:
     if not data:
-        return menu(False, False)
+        return menu(False)
     return keyboard(
         *[(v["label"] or k, "pick:" + k) for k, v in data.items()], ("خرید", "default")
     )
