@@ -409,29 +409,25 @@ class App:
         if not files:
             await self.notify(u, "فعلاً نمونه نداریم")
             return
-        try:
-            if len(files) == 1:
-                messages = [
-                    await self.bot.send_document(
-                        u,
-                        BufferedInputFile(files[0], filename="sample.jpg"),
-                        protect_content=True,
-                    )
-                ]
-            else:
-                messages = await self.bot.send_media_group(
+        if len(files) == 1:
+            messages = [
+                await self.bot.send_document(
                     u,
-                    [
-                        InputMediaDocument(
-                            media=BufferedInputFile(p, filename="sample.jpg")
-                        )
-                        for p in files
-                    ],
+                    BufferedInputFile(files[0], filename="sample.jpg"),
                     protect_content=True,
                 )
-        except (Exception, asyncio.CancelledError):
-            self.cool.pop(u, None)
-            raise
+            ]
+        else:
+            messages = await self.bot.send_media_group(
+                u,
+                [
+                    InputMediaDocument(
+                        media=BufferedInputFile(p, filename="sample.jpg")
+                    )
+                    for p in files
+                ],
+                protect_content=True,
+            )
         self.cool[u] = time.monotonic() + 30
         for msg in messages:
             await self.expire(msg)
