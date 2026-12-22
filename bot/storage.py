@@ -1,15 +1,14 @@
-import asyncio, hashlib, time
+import asyncio, time
 from pathlib import Path
 
 
-async def save(path: Path, data: bytes) -> str:
-    def write() -> str:
+async def save(path: Path, data: bytes) -> None:
+    def write() -> None:
         tmp = path.with_suffix(".part")
         tmp.write_bytes(data)
         tmp.replace(path)
-        return hashlib.sha256(data).hexdigest()
 
-    return await asyncio.to_thread(write)
+    await asyncio.to_thread(write)
 
 
 async def read(path: str | Path) -> bytes:
